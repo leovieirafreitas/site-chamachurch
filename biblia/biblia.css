@@ -515,7 +515,6 @@
 .b-dayv__study p + p { margin-top: .9em; }
 .b-dayv__study strong { color: #fff; }
 .b-dayv__passage { line-height: 2; }
-.b-dayv__passage .v { cursor: default; }
 .b-dayv__ch { margin: 1.2em 0 .4em; font-family: var(--font); font-size: 15px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .b-dayv__pbtns { margin-top: 10px; }
 .b-dayv__pbtns .btn svg { width: 16px; height: 16px; }
@@ -524,4 +523,3 @@
 .b-dayv__end .b-plan-login { flex-basis: 100%; margin: 0; }
 .b-dayv__done { flex-basis: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 18px; font-weight: 700; }
 .b-dayv__done .b-ico { width: 22px; height: 22px; }
-.b-body.is-day .b-bar { display: none; }

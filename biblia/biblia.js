@@ -52,6 +52,9 @@
     meta: {},
     cache: new Map(),
     selected: new Set(),
+    selCtx: null,        // seleção numa leitura do plano: { root, chapter, title } (null = capítulo da Bíblia)
+    dayMarks: new Map(), // marcações dos capítulos que aparecem no dia do plano
+    dayNotes: new Map(), // anotações dos capítulos que aparecem no dia do plano
     footnotes: [],
     outline: [],
     marks: [],
@@ -295,6 +298,7 @@
     state.book = book;
     state.chapter = chapter;
     state.selected.clear();
+    state.selCtx = null;
     state.footnotes = [];
     state.outline = [];
     state.marks = [];
@@ -393,18 +397,18 @@
     } catch { /* lê sem marcações */ }
   }
 
-  function paintMarks() {
-    $$('.v[data-mark]', textEl).forEach((n) => delete n.dataset.mark);
+  function paintMarks(root = textEl, marks = state.marks) {
+    $$('.v[data-mark]', root).forEach((n) => delete n.dataset.mark);
     const byVerse = {};
-    state.marks.forEach((m) => { byVerse[+m.usfm.split('.')[2]] = m.color; });
-    $$('.v', textEl).forEach((n) => { const c = byVerse[verseNum(n.dataset.v)]; if (c) n.dataset.mark = c; });
+    marks.forEach((m) => { byVerse[+m.usfm.split('.')[2]] = m.color; });
+    $$('.v', root).forEach((n) => { const c = byVerse[verseNum(n.dataset.v)]; if (c) n.dataset.mark = c; });
   }
 
-  function paintNoteIndicators() {
-    $$('.b-note-ind', textEl).forEach((n) => n.remove());
-    state.notes.forEach((note) => {
+  function paintNoteIndicators(root = textEl, notes = state.notes) {
+    $$('.b-note-ind', root).forEach((n) => n.remove());
+    notes.forEach((note) => {
       const last = Math.max(...note.verses);
-      const spans = $$('.v', textEl).filter((n) => verseNum(n.dataset.v) === last);
+      const spans = $$('.v', root).filter((n) => verseNum(n.dataset.v) === last);
       const after = spans[spans.length - 1];
       if (!after) return;
       const ind = document.createElement('span');
@@ -433,17 +437,26 @@
     return out.join(', ');
   }
 
-  function toggleSel(v) {
+  // onde está a seleção: no capítulo aberto (padrão) ou numa leitura do dia do plano (outro capítulo)
+  const readerCtx = () => ({ root: textEl, chapter: chapterId(), title: chapterTitle() });
+  const selRoot = () => state.selCtx?.root || textEl;
+  const selChapter = () => state.selCtx?.chapter || chapterId();
+  const selTitle = () => state.selCtx?.title || chapterTitle();
+  const selVerseText = (v, root = selRoot()) => $$(`.v[data-v="${CSS.escape(String(v))}"]`, root).map((n) => n.textContent).join('').replace(/\s+/g, ' ').trim();
+
+  function toggleSel(v, ctx = null) {
+    if ((state.selCtx?.root || null) !== (ctx?.root || null)) { clearSel(); state.selCtx = ctx; }
     if (state.selected.has(v)) state.selected.delete(v);
     else state.selected.add(v);
     const on = state.selected.has(v);
-    $$(`[data-v="${CSS.escape(v)}"]`, textEl).forEach((n) => n.classList.toggle('is-sel', on));
+    $$(`[data-v="${CSS.escape(v)}"]`, selRoot()).forEach((n) => n.classList.toggle('is-sel', on));
     renderBar();
   }
 
   function clearSel() {
     state.selected.clear();
-    $$('.is-sel', textEl).forEach((n) => n.classList.remove('is-sel'));
+    $$('.is-sel').forEach((n) => n.classList.remove('is-sel'));
+    state.selCtx = null;
     renderBar();
   }
 
@@ -453,8 +466,8 @@
     bar.hidden = !sel.length;
     $('[data-bar-hint]').hidden = true;
     if (!sel.length) return;
-    $('[data-sel-label]').textContent = `${chapterTitle()}:${rangesLabel(sel)}`;
-    const colors = new Set(sel.map((v) => $(`.v[data-v="${CSS.escape(v)}"]`, textEl)?.dataset.mark || ''));
+    $('[data-sel-label]').textContent = `${selTitle()}:${rangesLabel(sel)}`;
+    const colors = new Set(sel.map((v) => $(`.v[data-v="${CSS.escape(v)}"]`, selRoot())?.dataset.mark || ''));
     const same = colors.size === 1 ? [...colors][0] : null;
     $$('[data-color]', bar).forEach((b) => b.classList.toggle('is-on', !!same && b.dataset.color === same));
     if (same && EXTRA_COLORS.has(same)) showExtraColors(true, false);
@@ -475,14 +488,18 @@
     hint.hidden = false;
   }
 
-  async function setMarks(verses, color) {
-    const usfms = [...new Set(verses.map((v) => `${chapterId()}.${verseNum(v)}`))];
+  async function setMarks(verses, color, ch = selChapter()) {
+    const usfms = [...new Set(verses.map((v) => `${ch}.${verseNum(v)}`))];
     const r = await memberRpc('member_set_marks', { p_usfms: usfms, p_color: color || '', p_bible: typeof state.version === 'number' ? state.version : null });
     if (!r.ok) throw new Error(r.error);
     const nums = new Set(verses.map(verseNum));
-    state.marks = state.marks.filter((m) => !nums.has(+m.usfm.split('.')[2]));
-    if (color) usfms.forEach((u) => state.marks.push({ usfm: u, color, created_at: new Date().toISOString() }));
-    paintMarks();
+    const now = new Date().toISOString();
+    const apply = (list) => [
+      ...list.filter((m) => !(m.usfm.startsWith(`${ch}.`) && nums.has(+m.usfm.split('.')[2]))),
+      ...(color ? usfms.map((u) => ({ usfm: u, color, created_at: now })) : []),
+    ];
+    if (state.book && ch === chapterId()) { state.marks = apply(state.marks); paintMarks(); }
+    if (state.dayMarks.has(ch)) { state.dayMarks.set(ch, apply(state.dayMarks.get(ch))); paintDayChapter(ch); }
     state.history = null;
   }
 
@@ -503,9 +520,9 @@
 
   async function copySelected() {
     const sel = [...state.selected].sort((a, b) => verseNum(a) - verseNum(b));
-    const text = sel.map(verseText).join(' ');
+    const text = sel.map((v) => selVerseText(v)).join(' ');
     const abbr = $('[data-version-label]').textContent;
-    const out = `“${text}”\n${chapterTitle()}:${rangesLabel(sel)} (${abbr})`;
+    const out = `“${text}”\n${selTitle()}:${rangesLabel(sel)} (${abbr})`;
     try { await navigator.clipboard.writeText(out); } catch {
       const ta = document.createElement('textarea'); ta.value = out; document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove();
     }
@@ -516,7 +533,7 @@
      ANOTAÇÕES
      ======================================================= */
   const noteDlg = $('[data-note-dlg]');
-  let editing = null; // { id, verses }
+  let editing = null; // { id, verses, chapter, title, root }
   let noteColor = '';
 
   function setNoteColor(c) {
@@ -525,16 +542,18 @@
     if (EXTRA_COLORS.has(noteColor)) showExtraColors(true, false);
   }
 
-  function openNote(note) {
+  function openNote(note, ctx = null) {
     if (!logged()) { needLogin('escrever anotações'); return; }
+    const c = ctx || state.selCtx || readerCtx();
     const verses = note ? note.verses.map(String) : [...state.selected].sort((a, b) => verseNum(a) - verseNum(b));
     if (!verses.length) return;
-    editing = { id: note?.id || null, verses: verses.map(verseNum) };
-    $('[data-note-title]').textContent = `${note ? 'Editar anotação' : 'Nova anotação'} · ${chapterTitle()}:${rangesLabel(verses)}`;
-    $('[data-note-quote]').textContent = verses.map(verseText).join(' ') || chapterTitle();
+    editing = { id: note?.id || null, verses: verses.map(verseNum), chapter: c.chapter, title: c.title, root: c.root };
+    $('[data-note-title]').textContent = `${note ? 'Editar anotação' : 'Nova anotação'} · ${c.title}:${rangesLabel(verses)}`;
+    $('[data-note-quote]').textContent = verses.map((v) => selVerseText(v, c.root)).join(' ') || c.title;
     $('[data-note-text]').value = note?.content || '';
     $('[data-note-delete]').hidden = !note;
-    const existing = state.marks.find((m) => +m.usfm.split('.')[2] === editing.verses[0])?.color;
+    const markList = c.root === textEl ? state.marks : (state.dayMarks.get(c.chapter) || []);
+    const existing = markList.find((m) => +m.usfm.split('.')[2] === editing.verses[0])?.color;
     setNoteColor(note ? note.color : existing || '');
     noteDlg.showModal();
     $('[data-note-text]').focus();
@@ -546,16 +565,20 @@
     if (!content) { toast('Escreva alguma coisa antes de salvar.', true); return; }
     try {
       const r = await memberRpc('member_note_save', {
-        p_id: editing.id, p_chapter: chapterId(), p_verses: editing.verses, p_content: content, p_color: noteColor, p_bible: typeof state.version === 'number' ? state.version : null,
+        p_id: editing.id, p_chapter: editing.chapter, p_verses: editing.verses, p_content: content, p_color: noteColor, p_bible: typeof state.version === 'number' ? state.version : null,
       });
       if (!r.ok) throw new Error(r.error);
-      if (noteColor) await setMarks(editing.verses, noteColor);
+      if (noteColor) await setMarks(editing.verses, noteColor, editing.chapter);
       noteDlg.close();
       clearSel();
       toast(editing.id ? 'Anotação atualizada.' : 'Anotação salva no seu histórico.');
       state.history = null;
-      await loadMemberChapter();
-      openPanel('anotacoes');
+      if (editing.root === textEl) {
+        await loadMemberChapter();
+        openPanel('anotacoes');
+      } else {
+        await loadDayChapter(editing.chapter);
+      }
     } catch (err) {
       toast(String(err.message) === 'sessao' ? 'Sua sessão terminou. Entre de novo na Área do Membro.' : 'Não foi possível salvar. Tente de novo.', true);
     }
@@ -568,6 +591,7 @@
       if (!r.ok) throw new Error(r.error);
       if (noteDlg.open) noteDlg.close();
       state.notes = state.notes.filter((n) => n.id !== id);
+      state.dayNotes.forEach((list, ch) => { state.dayNotes.set(ch, list.filter((n) => n.id !== id)); paintDayChapter(ch); });
       state.history = null;
       paintNoteIndicators();
       renderPanel();
@@ -1044,7 +1068,7 @@
       </article>`;
     paintDay();
     const view = state.dayView;
-    (day.readings || []).forEach(async (r, i) => {
+    Promise.all((day.readings || []).map(async (r, i) => {
       const box = $(`[data-dv-passage="${i}"]`, dayViewEl);
       try {
         const html = await passageHtml(r, ver);
@@ -1052,7 +1076,29 @@
       } catch (err) {
         if (box?.isConnected) box.innerHTML = `<p class="b-status">${esc(err.message)}</p>`;
       }
+    })).then(() => { if (state.dayView === view) loadDayMember(); });
+  }
+
+  // marcações e anotações do membro nos capítulos das leituras do dia
+  function paintDayChapter(ch) {
+    $$(`[data-chapter="${CSS.escape(ch)}"]`, dayViewEl).forEach((root) => {
+      paintMarks(root, state.dayMarks.get(ch) || []);
+      paintNoteIndicators(root, state.dayNotes.get(ch) || []);
     });
+  }
+  async function loadDayChapter(ch) {
+    if (!logged()) return;
+    try {
+      const r = await memberRpc('member_chapter', { p_chapter: ch });
+      if (!r.ok) return;
+      state.dayMarks.set(ch, r.marks || []);
+      state.dayNotes.set(ch, r.notes || []);
+      paintDayChapter(ch);
+    } catch { /* lê sem marcações */ }
+  }
+  function loadDayMember() {
+    const chs = [...new Set($$('[data-chapter]', dayViewEl).map((n) => n.dataset.chapter))];
+    return Promise.all(chs.map(loadDayChapter));
   }
 
   // partes do dia, dias do plano e botão de concluir (sem recarregar o texto)
@@ -1084,6 +1130,19 @@
   }
 
   dayViewEl.addEventListener('click', async (e) => {
+    const chap = e.target.closest('[data-chapter]');
+    const ind = e.target.closest('.b-note-ind');
+    const verse = e.target.closest('.v[data-v], .yv-vlbl[data-v]');
+    if (chap && (ind || verse)) {
+      const ctx = { root: chap, chapter: chap.dataset.chapter, title: chap.dataset.title };
+      if (ind) {
+        const note = (state.dayNotes.get(ctx.chapter) || []).find((n) => n.id === ind.dataset.note);
+        if (note) openNote(note, ctx);
+        return;
+      }
+      toggleSel(verse.dataset.v, ctx);
+      return;
+    }
     const t = e.target.closest('[data-dv-plan], [data-dv-day], [data-dv-part], [data-dv-complete], [data-dv-open], [data-dv-jump]');
     const d = state.planDetail;
     const day = currentDay();
@@ -1144,7 +1203,7 @@
       $$('.b-fn', root).forEach((n) => n.remove());
       wrapVerses(root);
       if (p.verse) cutToVerses(root, p.verse, p.verseTo);
-      return `${chapters.length > 1 ? `<h3 class="b-dayv__ch">${esc(p.book.name)} ${chapters[k]}</h3>` : ''}${root.innerHTML}`;
+      return `<div class="b-dayv__chap" data-chapter="${p.book.id}.${chapters[k]}" data-title="${esc(p.book.name)} ${chapters[k]}">${chapters.length > 1 ? `<h3 class="b-dayv__ch">${esc(p.book.name)} ${chapters[k]}</h3>` : ''}${root.innerHTML}</div>`;
     }).join('');
   }
 
