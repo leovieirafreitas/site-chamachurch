@@ -1,0 +1,136 @@
+/* =========================================================
+   Área do Membro · Chama Church
+   Usa o visual do site (css/style.css) e os componentes do admin.
+   ========================================================= */
+
+.m-wrap { max-width: 1120px; margin: 0 auto; padding: 32px clamp(16px, 4vw, 32px) 80px; }
+.m-hello { margin-bottom: 28px; }
+.m-hello h1 { font-size: clamp(1.75rem, 3vw, 2.25rem); line-height: 1.2; }
+.m-hello p { margin-top: 6px; color: var(--muted); font-size: 1.05rem; }
+
+.m-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+.m-card { padding: clamp(20px, 3vw, 28px); border-radius: var(--radius); background: var(--surface); border: 1px solid #262626; min-width: 0; }
+.m-card--wide { grid-column: 1 / -1; }
+.m-card__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.m-card__head h2 { font-size: 20px; line-height: 1.25; }
+.m-card__head p { margin-top: 2px; color: var(--muted); font-size: 14px; }
+.m-empty { padding: 20px; border: 1px dashed #333; border-radius: 12px; color: var(--muted); text-align: center; font-size: 15px; }
+.m-empty .btn { margin-top: 12px; }
+
+/* abas PIX / Cartão */
+.m-tabs { display: inline-flex; padding: 4px; border-radius: 12px; background: var(--bg); border: 1px solid #2e2e2e; margin-bottom: 18px; }
+.m-tabs button { height: 36px; padding: 0 18px; border-radius: 9px; font-weight: 600; font-size: 14px; color: var(--soft); transition: background-color .2s, color .2s; }
+.m-tabs button[aria-selected="true"] { background: #fff; color: #000; }
+.m-pix { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 14px 14px 14px 18px; border-radius: 12px; background: var(--bg); border: 1px solid #2e2e2e; }
+.m-pix code { margin-right: auto; font-family: var(--font); font-size: 1.25rem; font-weight: 600; letter-spacing: .02em; word-break: break-all; }
+.m-label { font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+.m-bank { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+.m-bank div { padding: 12px 14px; border-radius: 10px; border: 1px solid #2e2e2e; }
+.m-bank dt { font-size: 12px; color: var(--muted); }
+.m-bank dd { font-weight: 600; font-size: 15px; }
+.m-note { margin-top: 14px; font-size: 14px; color: var(--muted); }
+.m-cardpay p { color: var(--soft); margin-bottom: 16px; }
+
+/* histórico de contribuições */
+.m-years { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+.m-years button { height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid #333; font-size: 14px; font-weight: 600; color: var(--soft); }
+.m-years button[aria-pressed="true"] { background: #fff; color: #000; border-color: #fff; }
+.m-total { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; padding: 16px 18px; border-radius: 12px; background: var(--surface-2); margin-bottom: 14px; }
+.m-total strong { font-size: clamp(1.5rem, 3vw, 1.9rem); font-weight: 600; }
+.m-total span { color: var(--muted); font-size: 14px; }
+.m-rows { display: grid; }
+.m-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid #262626; }
+.m-row:first-child { border-top: 0; }
+.m-row__date { font-size: 14px; color: var(--muted); min-width: 88px; }
+.m-row__what strong { display: block; font-weight: 600; font-size: 15px; }
+.m-row__what span { font-size: 13px; color: var(--muted); }
+.m-row__value { font-weight: 600; white-space: nowrap; }
+
+/* leitura bíblica */
+.m-progress { margin-bottom: 20px; }
+.m-progress__text { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--soft); margin-bottom: 8px; }
+.m-progress__bar { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.m-progress__bar span { display: block; height: 100%; border-radius: 999px; background: #fff; transition: width .4s ease; }
+.m-today { display: flex; align-items: center; flex-wrap: wrap; gap: 14px 20px; padding: 20px; border-radius: 14px; background: var(--surface-2); margin-bottom: 20px; }
+.m-today__text { margin-right: auto; }
+.m-today__text small { display: block; font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.m-today__text strong { display: block; font-size: clamp(1.4rem, 2.6vw, 1.75rem); font-weight: 600; line-height: 1.2; margin-top: 2px; }
+.m-today__text span { font-size: 14px; color: var(--muted); }
+.m-plan { max-height: 380px; overflow-y: auto; padding-right: 4px; }
+.m-read { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 14px; padding: 10px 0; border-top: 1px solid #262626; }
+.m-read:first-child { border-top: 0; }
+.m-read.is-today .m-read__ref { text-decoration: underline; text-underline-offset: 4px; }
+.m-check {
+  width: 28px; height: 28px; border-radius: 8px; border: 1.5px solid #555;
+  display: grid; place-items: center; color: transparent; transition: background-color .2s, border-color .2s, color .2s;
+}
+.m-check svg { width: 16px; height: 16px; }
+.m-check[aria-pressed="true"] { background: #fff; border-color: #fff; color: #000; }
+.m-check:hover { border-color: #fff; }
+.m-read__ref { font-weight: 600; }
+.m-read__meta { display: block; font-size: 13px; color: var(--muted); font-weight: 400; }
+.m-read a { font-size: 14px; font-weight: 600; color: var(--soft); display: inline-flex; align-items: center; gap: 6px; }
+.m-read a:hover { color: #fff; }
+.m-read a svg { width: 14px; height: 14px; }
+
+/* marcações na Bíblia */
+.m-marks { display: flex; flex-wrap: wrap; gap: 8px; }
+.m-mark { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border-radius: 999px; background: var(--surface-2); font-size: 15px; font-weight: 500; transition: background-color .2s; }
+.m-mark:hover { background: #333; }
+.m-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+.m-dot--amarelo { background: #facc15; } .m-dot--verde { background: #4ade80; } .m-dot--azul { background: #60a5fa; } .m-dot--rosa { background: #f472b6; }
+.m-dot--laranja { background: #fb923c; } .m-dot--vermelho { background: #f87171; } .m-dot--roxo { background: #a78bfa; } .m-dot--turquesa { background: #2dd4bf; } .m-dot--marrom { background: #c08457; } .m-dot--cinza { background: #a3a3a3; }
+.m-card__head .btn svg { width: 16px; height: 16px; }
+
+/* anotações */
+.m-notes { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.m-note { display: grid; gap: 6px; padding: 14px 16px; border-radius: 12px; background: var(--surface-2); transition: background-color .2s; }
+.m-note:hover { background: #333; }
+.m-note strong { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; }
+.m-note span:not(.m-dot) { font-size: 14px; color: var(--soft); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.m-note .m-dot:not([class*="m-dot--"]) { background: #555; }
+
+/* servindo e dados */
+.m-serve { display: grid; gap: 10px; }
+.m-serve li { padding: 14px 16px; border-radius: 12px; background: var(--surface-2); }
+.m-serve strong { display: block; font-weight: 600; }
+.m-serve span { display: block; font-size: 14px; color: var(--muted); }
+.m-data { display: grid; gap: 12px; }
+.m-data div { display: grid; gap: 2px; }
+.m-data dt { font-size: 13px; color: var(--muted); }
+.m-data dd { font-weight: 500; word-break: break-word; }
+
+.m-link { display: inline-flex; align-items: center; gap: 6px; margin-top: 16px; font-size: 14px; font-weight: 600; color: var(--soft); text-decoration: underline; text-underline-offset: 3px; }
+.m-link:hover { color: #fff; }
+.m-link svg { width: 16px; height: 16px; }
+
+@media (max-width: 860px) {
+  .m-grid { grid-template-columns: 1fr; }
+  .m-bank { grid-template-columns: 1fr; }
+  .m-pix .btn { width: 100%; }
+}
+@media (max-width: 520px) {
+  .m-backbtn { display: none; }
+  .m-row { grid-template-columns: 1fr auto; }
+  .m-row__date { grid-column: 1 / -1; min-width: 0; }
+}
+
+/* planos de leitura */
+.m-sub { margin: 4px 0 10px; font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.m-plans { display: grid; gap: 10px; margin-bottom: 22px; }
+.m-plans:last-child { margin-bottom: 0; }
+.m-pl { display: grid; grid-template-columns: 112px 1fr auto; align-items: center; gap: 16px; padding: 10px; border-radius: 14px; background: var(--surface-2); }
+.m-pl__img { position: relative; width: 112px; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: #333; display: grid; place-items: center; color: var(--muted); }
+.m-pl__img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scale(var(--z, 1)); }
+.m-pl__img svg { width: 26px; height: 26px; }
+.m-pl__body { display: grid; gap: 4px; min-width: 0; }
+.m-pl__body strong { font-size: 17px; font-weight: 600; line-height: 1.3; }
+.m-pl__body span { font-size: 14px; color: var(--muted); }
+.m-pl__body .m-progress__bar { margin-top: 4px; height: 6px; }
+.m-pl__btns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 720px) {
+  .m-pl { grid-template-columns: 84px 1fr; }
+  .m-pl__img { width: 84px; }
+  .m-pl > .btn, .m-pl__btns { grid-column: 1 / -1; justify-content: stretch; }
+  .m-pl > .btn, .m-pl__btns .btn { flex: 1; }
+}

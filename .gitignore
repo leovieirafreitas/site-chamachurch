@@ -1,0 +1,15 @@
+.DS_Store
+__pycache__/
+*.pyc
+.tempos-trabalho/
+
+# fotos originais grandes que não são usadas pelas páginas (o site usa as fotos enviadas pelo admin)
+assets/img/africa.jpg
+assets/img/chamapontanegra.jpg
+assets/img/chamacidadenova.jpg
+assets/img/pascoa.JPG
+assets/img/páscoa2023-111.jpg
+assets/img/2páscoa2023-60.jpg
+assets/img/pastores.jpg
+assets/img/Culto da Família - Youtube.png
+assets/img/Culto da Família - Youtube Grande.jpeg

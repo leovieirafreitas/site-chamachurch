@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bíblia · Chama Church</title>
+  <meta name="description" content="Leia a Bíblia no site da Chama Church.">
+  <link rel="icon" href="../assets/favicon.png" type="image/png">
+  <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/style.css?v=20261125c">
+  <link rel="stylesheet" href="biblia.css?v=20261125d">
+</head>
+<body class="b-body">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="b-search" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></g></symbol>
+  <symbol id="b-left" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M14.5 6l-6 6 6 6"/></symbol>
+  <symbol id="b-right" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M9.5 6l6 6-6 6"/></symbol>
+  <symbol id="b-close" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="b-user" viewBox="0 0 24 24"><path fill="currentColor" d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zm0 2c-4.4 0-8 2.4-8 5.4V21h16v-1.6c0-3-3.6-5.4-8-5.4z"/></symbol>
+  <symbol id="b-copy" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></g></symbol>
+  <symbol id="b-check" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="b-audio" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3.5" y="14" width="4" height="6.5" rx="1.5"/><rect x="16.5" y="14" width="4" height="6.5" rx="1.5"/></g></symbol>
+  <symbol id="b-panel" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M14.5 4v16"/></g></symbol>
+  <symbol id="b-note" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14v11l-5 5H5z"/><path d="M14 20v-5h5M8.5 9h7M8.5 12.5h4"/></g></symbol>
+  <symbol id="b-play" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.5v13l11-6.5z"/></symbol>
+  <symbol id="b-pause" viewBox="0 0 24 24"><path fill="currentColor" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></symbol>
+  <symbol id="b-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
+  <symbol id="b-edit" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></g></symbol>
+  <symbol id="b-trash" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></g></symbol>
+  <symbol id="b-back10" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.6a8 8 0 1 1-7.6 5.5"/><path d="M12.2 1.9L9 4.6l3.2 2.7"/></g><text x="12.2" y="15.6" text-anchor="middle" font-size="7.4" font-weight="700" fill="currentColor" font-family="DM Sans, Arial, sans-serif">10</text></symbol>
+  <symbol id="b-fwd10" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.6a8 8 0 1 0 7.6 5.5"/><path d="M11.8 1.9L15 4.6l-3.2 2.7"/></g><text x="11.8" y="15.6" text-anchor="middle" font-size="7.4" font-weight="700" fill="currentColor" font-family="DM Sans, Arial, sans-serif">10</text></symbol>
+  <symbol id="b-follow" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 6.5h16M4 11h16M4 15.5h11M4 20h7"/></g></symbol>
+  <symbol id="b-follow-off" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M9.5 6.5H20M14 11h6M4 15.5h3M4 20h7M4 11h1.5"/><path d="M4 4l16 16"/></g></symbol>
+  <symbol id="b-plus" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="b-minus" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M5 12h14"/></symbol>
+  <symbol id="b-bible" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h10.5A1.5 1.5 0 0 1 19 4.5V21H7a2.5 2.5 0 0 1-2.5-2.5v-13A2.5 2.5 0 0 1 7 3z"/><path d="M4.5 18.5A2.5 2.5 0 0 1 7 16h12"/><path d="M12 6v6.4M9.6 8.3h4.8"/></g></symbol>
+  <symbol id="b-erase" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><path d="M14.5 4.5l5 5-8.5 8.5H6l-2-2 10.5-11.5z"/></g></symbol>
+</svg>
+
+<header class="b-top">
+  <div class="b-top__left">
+  <a class="b-top__logo" href="../index.html" aria-label="Chama Church, voltar ao site"><img class="b-top__logo-full" src="../assets/img/logo-branco.png" alt="Chama Church" width="900" height="300"><img class="b-top__logo-icon" src="../assets/img/icone-branco.png" alt="Chama Church" width="512" height="507"></a>
+  <button class="b-search" type="button" data-open-picker aria-haspopup="dialog">
+    <svg class="b-ico" aria-hidden="true"><use href="#b-search"/></svg><span data-ref-label>João 1</span>
+  </button>
+  </div>
+  <div class="b-top__title"><svg class="b-ico" aria-hidden="true"><use href="#b-bible"/></svg>Bíblia</div>
+  <div class="b-top__right">
+    <button class="b-pill" type="button" data-open-versions aria-haspopup="dialog" aria-label="Versão da Bíblia"><span data-version-label>NTLH</span></button>
+    <button class="b-round" type="button" data-listen aria-label="Ouvir o capítulo" title="Ouvir o capítulo"><svg class="b-ico" aria-hidden="true"><use href="#b-audio"/></svg></button>
+    <button class="b-round" type="button" data-panel-toggle aria-label="Estudo e anotações" title="Estudo e anotações" aria-pressed="false"><svg class="b-ico" aria-hidden="true"><use href="#b-panel"/></svg></button>
+    <button class="b-pill b-pill--icon" type="button" data-font aria-label="Tamanho da letra" title="Tamanho da letra">Aa</button>
+    <a class="b-avatar" href="../membro/" aria-label="Área do Membro" title="Área do Membro"><svg class="b-ico" aria-hidden="true"><use href="#b-user"/></svg></a>
+  </div>
+</header>
+
+<div class="b-layout">
+<main class="b-main">
+  <div class="b-plan" data-plan hidden></div>
+  <article class="b-chapter" aria-live="polite">
+    <h1 class="b-title" data-title>João 1</h1>
+    <div class="b-text" data-text><p class="b-status">Carregando…</p></div>
+    <footer class="b-copy"><span data-copyright></span><span class="b-copy__audio" data-copyright-audio hidden></span></footer>
+  </article>
+  <!-- um dia de plano de leitura: estudo + leituras (aparece no lugar do capítulo) -->
+  <section class="b-dayview" data-dayview hidden aria-live="polite"></section>
+</main>
+
+<!-- painel: Explorar / Anotações -->
+<aside class="b-panel" data-panel aria-label="Estudo e anotações">
+  <div class="b-panel__head">
+    <div class="b-tabs" role="tablist">
+      <button type="button" role="tab" data-ptab="explorar" aria-selected="true">Explorar</button>
+      <button type="button" role="tab" data-ptab="anotacoes" aria-selected="false">Anotações</button>
+      <button type="button" role="tab" data-ptab="plano" aria-selected="false">Planos</button>
+    </div>
+    <button class="b-icon-btn" type="button" data-panel-close aria-label="Fechar painel"><svg class="b-ico" aria-hidden="true"><use href="#b-close"/></svg></button>
+  </div>
+  <div class="b-panel__body" data-panel-body></div>
+</aside>
+</div>
+
+<button class="b-nav b-nav--prev" type="button" data-prev aria-label="Capítulo anterior"><svg class="b-ico" aria-hidden="true"><use href="#b-left"/></svg></button>
+<button class="b-nav b-nav--next" type="button" data-next aria-label="Próximo capítulo"><svg class="b-ico" aria-hidden="true"><use href="#b-right"/></svg></button>
+<!-- celular: tamanho da letra flutuando entre as setas (no computador o "Aa" fica no topo) -->
+<button class="b-fab" type="button" data-font aria-label="Tamanho da letra" title="Tamanho da letra">Aa</button>
+
+<!-- barra que aparece ao tocar em versículos -->
+<div class="b-bar" data-bar hidden role="region" aria-label="Versículos selecionados">
+  <div class="b-bar__top">
+    <strong data-sel-label>João 1:1</strong>
+    <button class="b-bar__close" type="button" data-sel-clear aria-label="Limpar seleção"><svg class="b-ico" aria-hidden="true"><use href="#b-close"/></svg></button>
+  </div>
+  <div class="b-bar__actions">
+    <div class="b-colors" role="group" aria-label="Marcar com cor">
+      <button type="button" class="b-color" data-color="amarelo" aria-label="Marcar de amarelo"></button>
+      <button type="button" class="b-color" data-color="verde" aria-label="Marcar de verde"></button>
+      <button type="button" class="b-color" data-color="azul" aria-label="Marcar de azul"></button>
+      <button type="button" class="b-color" data-color="rosa" aria-label="Marcar de rosa"></button>
+      <button type="button" class="b-color b-color--more" data-more-colors aria-expanded="false" aria-label="Mais cores" title="Mais cores"><svg class="b-ico" aria-hidden="true"><use href="#b-plus"/></svg></button>
+      <button type="button" class="b-color b-color--none" data-color="" aria-label="Remover marcação" title="Remover marcação"><svg class="b-ico" aria-hidden="true"><use href="#b-erase"/></svg></button>
+      <div class="b-colors__extra" data-extra-colors hidden>
+        <button type="button" class="b-color" data-color="laranja" aria-label="Marcar de laranja" title="Laranja"></button>
+        <button type="button" class="b-color" data-color="vermelho" aria-label="Marcar de vermelho" title="Vermelho"></button>
+        <button type="button" class="b-color" data-color="roxo" aria-label="Marcar de roxo" title="Roxo"></button>
+        <button type="button" class="b-color" data-color="turquesa" aria-label="Marcar de turquesa" title="Turquesa"></button>
+        <button type="button" class="b-color" data-color="marrom" aria-label="Marcar de marrom" title="Marrom"></button>
+        <button type="button" class="b-color" data-color="cinza" aria-label="Marcar de cinza" title="Cinza"></button>
+      </div>
+    </div>
+    <div class="b-bar__btns">
+      <button class="btn btn--white btn--sm" type="button" data-sel-note><svg class="b-ico" aria-hidden="true"><use href="#b-note"/></svg>Anotar</button>
+      <button class="btn btn--gray btn--sm" type="button" data-sel-copy><svg class="b-ico" aria-hidden="true"><use href="#b-copy"/></svg>Copiar</button>
+    </div>
+  </div>
+  <p class="b-bar__hint" data-bar-hint hidden></p>
+</div>
+
+<!-- escolher livro e capítulo -->
+<dialog class="b-dialog" data-picker aria-label="Escolher livro e capítulo">
+  <div class="b-dialog__head">
+    <div class="b-dialog__search">
+      <svg class="b-ico" aria-hidden="true"><use href="#b-search"/></svg>
+      <input type="text" data-picker-input placeholder="Livro ou referência (ex.: João 3:16)" autocomplete="off" aria-label="Buscar livro ou referência">
+    </div>
+    <button class="b-icon-btn" type="button" data-picker-close aria-label="Fechar"><svg class="b-ico" aria-hidden="true"><use href="#b-close"/></svg></button>
+  </div>
+  <div class="b-dialog__body" data-picker-body></div>
+</dialog>
+
+<!-- escolher versão -->
+<dialog class="b-dialog b-dialog--small" data-versions aria-label="Escolher versão">
+  <div class="b-dialog__head">
+    <strong>Versão da Bíblia</strong>
+    <button class="b-icon-btn" type="button" data-versions-close aria-label="Fechar"><svg class="b-ico" aria-hidden="true"><use href="#b-close"/></svg></button>
+  </div>
+  <div class="b-dialog__body" data-versions-body><p class="b-status">Carregando…</p></div>
+</dialog>
+
+<!-- escrever / editar anotação -->
+<dialog class="b-dialog b-dialog--note" data-note-dlg aria-labelledby="note-title">
+  <form method="dialog" class="b-note-form" data-note-form>
+    <div class="b-dialog__head"><strong id="note-title" data-note-title>Anotação</strong>
+      <button class="b-icon-btn" type="button" data-note-close aria-label="Fechar"><svg class="b-ico" aria-hidden="true"><use href="#b-close"/></svg></button></div>
+    <div class="b-dialog__body">
+      <blockquote class="b-note-quote" data-note-quote></blockquote>
+      <label class="b-note-label" for="note-text">Sua anotação</label>
+      <textarea id="note-text" data-note-text rows="6" maxlength="5000" placeholder="O que Deus falou com você neste trecho?" required></textarea>
+      <p class="b-note-label">Cor (opcional)</p>
+      <div class="b-colors" data-note-colors>
+        <button type="button" class="b-color b-color--none" data-ncolor="" aria-label="Sem cor"><svg class="b-ico" aria-hidden="true"><use href="#b-close"/></svg></button>
+        <button type="button" class="b-color" data-ncolor="amarelo" data-color="amarelo" aria-label="Amarelo"></button>
+        <button type="button" class="b-color" data-ncolor="verde" data-color="verde" aria-label="Verde"></button>
+        <button type="button" class="b-color" data-ncolor="azul" data-color="azul" aria-label="Azul"></button>
+        <button type="button" class="b-color" data-ncolor="rosa" data-color="rosa" aria-label="Rosa"></button>
+        <button type="button" class="b-color b-color--more" data-more-colors aria-expanded="false" aria-label="Mais cores" title="Mais cores"><svg class="b-ico" aria-hidden="true"><use href="#b-plus"/></svg></button>
+        <div class="b-colors__extra" data-extra-colors hidden>
+          <button type="button" class="b-color" data-ncolor="laranja" data-color="laranja" aria-label="Laranja" title="Laranja"></button>
+          <button type="button" class="b-color" data-ncolor="vermelho" data-color="vermelho" aria-label="Vermelho" title="Vermelho"></button>
+          <button type="button" class="b-color" data-ncolor="roxo" data-color="roxo" aria-label="Roxo" title="Roxo"></button>
+          <button type="button" class="b-color" data-ncolor="turquesa" data-color="turquesa" aria-label="Turquesa" title="Turquesa"></button>
+          <button type="button" class="b-color" data-ncolor="marrom" data-color="marrom" aria-label="Marrom" title="Marrom"></button>
+          <button type="button" class="b-color" data-ncolor="cinza" data-color="cinza" aria-label="Cinza" title="Cinza"></button>
+        </div>
+      </div>
+      <div class="b-note-actions">
+        <button class="btn btn--gray btn--sm b-note-del" type="button" data-note-delete hidden><svg class="b-ico" aria-hidden="true"><use href="#b-trash"/></svg>Excluir</button>
+        <span></span>
+        <button class="btn btn--gray" type="button" data-note-cancel>Cancelar</button>
+        <button class="btn btn--white" type="submit">Salvar</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<!-- ouvir numa versão só de leitura: escolher uma versão com áudio -->
+<dialog class="b-dialog b-dialog--small" data-audio-dlg aria-label="Ouvir este capítulo">
+  <div class="b-dialog__head">
+    <strong>Ouvir este capítulo</strong>
+    <button class="b-icon-btn" type="button" data-audio-close aria-label="Fechar"><svg class="b-ico" aria-hidden="true"><use href="#b-close"/></svg></button>
+  </div>
+  <div class="b-dialog__body" data-audio-body></div>
+</dialog>
+
+<!-- áudio narrado (Bible Brain): player no formato do bible.com -->
+<div class="b-player" data-player hidden role="region" aria-label="Áudio da Bíblia">
+  <div class="b-player__ctrl">
+    <button class="b-pbtn" type="button" data-player-back aria-label="Voltar 10 segundos" title="Voltar 10 segundos"><svg class="b-ico" aria-hidden="true"><use href="#b-back10"/></svg></button>
+    <button class="b-pbtn b-pbtn--play" type="button" data-player-toggle aria-label="Tocar"><svg class="b-ico" aria-hidden="true"><use href="#b-play"/></svg></button>
+    <button class="b-pbtn" type="button" data-player-fwd aria-label="Avançar 10 segundos" title="Avançar 10 segundos"><svg class="b-ico" aria-hidden="true"><use href="#b-fwd10"/></svg></button>
+  </div>
+  <div class="b-player__main">
+    <strong data-player-title>Nova Tradução na Linguagem de Hoje em áudio</strong>
+    <small data-player-label>Sociedade Bíblica do Brasil</small>
+    <div class="b-player__bar">
+      <span data-player-cur>0:00</span>
+      <input type="range" min="0" max="1000" value="0" step="1" data-player-seek aria-label="Posição do áudio">
+      <span data-player-dur>0:00</span>
+    </div>
+  </div>
+  <div class="b-player__right">
+    <div class="b-speed">
+      <button class="b-pbtn b-pbtn--text" type="button" data-player-speed aria-haspopup="menu" aria-expanded="false" aria-label="Velocidade">1x</button>
+      <div class="b-speed__menu" data-speed-menu role="menu" aria-label="Velocidade" hidden></div>
+    </div>
+    <button class="b-pbtn" type="button" data-player-follow aria-pressed="true" aria-label="Acompanhar a leitura" data-tip="Acompanhar a leitura"><svg class="b-ico" aria-hidden="true"><use href="#b-follow"/></svg></button>
+    <button class="b-pbtn b-pbtn--ring" type="button" data-player-stop aria-label="Fechar áudio"><svg class="b-ico" aria-hidden="true"><use href="#b-close"/></svg></button>
+  </div>
+</div>
+
+<div class="a-toast b-toast" data-toast role="status" aria-live="polite"></div>
+
+<script src="../js/config.js?v=20261124j"></script>
+<script src="../js/biblia-livros.js?v=20261125d"></script>
+<script src="alinhamento.js?v=20261124j"></script>
+<script src="biblia.js?v=20261125d"></script>
+</body>
+</html>

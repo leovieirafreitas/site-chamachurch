@@ -1,0 +1,222 @@
+# Site da Chama Church
+
+Site estático (HTML + CSS + JS puro), sem instalação e sem servidor especial.
+Para ver no computador, basta abrir o `index.html` no navegador.
+
+Visual baseado na estrutura do site da Elevation Church: fundo escuro neutro,
+fonte DM Sans, cards cinza arredondados, títulos centralizados e nenhum efeito.
+
+```
+index.html        → todo o conteúdo (textos, links, seções)
+css/style.css     → visual (cores no topo, em :root)
+js/main.js        → menu lateral, carrosséis, aviso de "próximo culto", copiar PIX
+assets/img/       → logo e fotos (veja a lista abaixo)
+```
+
+## Seções (na ordem)
+
+1. Cabeçalho + aviso branco com o próximo culto (mostra "Ao vivo agora" durante o culto)
+2. Destaques em carrossel: boas-vindas, Chama Ponta Negra, última mensagem
+3. Encontre o seu lugar: Cidade Nova, Ponta Negra, online, GRs
+4. Mais formas de se conectar (carrossel): Há Esperança, Ele Virá, Love Day, Missões em Moçambique, Batismo
+5. Um lugar para você e sua família: GR, Skyhouse, Kids, Jovens, AME, Louvor, Instituto Chama do Bem, Missões
+6. Como se envolver: servir, liderar, contribuir
+7. Quem somos: fundadores, história (desde 2003) e visão 2030
+8. Contribua: PIX e dados bancários
+9. Planeje sua visita: as duas unidades com endereço e horários
+10. Rodapé
+
+As informações reais vieram do Instagram e de uma pesquisa em notícias:
+veja **PESQUISA.md** (com as fontes e o que ainda precisa ser confirmado).
+
+## O que falta preencher ou confirmar
+
+Quase tudo abaixo agora se muda pelo **admin** (veja a seção Admin).
+
+| O quê | Onde |
+|---|---|
+| Número na Av. Bispo Pedro Massa (826 ou 9?) | unidade Cidade Nova, rodapé |
+| Horários da Ponta Negra (hoje só 10h) | unidade Ponta Negra; também na lista `CULTOS` do js/main.js |
+| WhatsApp oficial: o site usa (92) 98404-5474, achado nas matérias | todos os botões de WhatsApp |
+| Chave PIX + banco/agência/conta | "Contribua" (troque também o `data-copy` do botão) |
+| Descrição do Skyhouse | "Um lugar para você e sua família" |
+| Se o AME ainda existe; nomes de Kids, Jovens e Louvor | "Um lugar para você e sua família" |
+| Link do vídeo da última mensagem | 3º destaque do carrossel do topo |
+| Endereço final do site | `og:image` no topo do index.html |
+
+## Admin (painel para editar o site)
+
+Endereço: **`/admin`** (ex.: `seudominio.com.br/admin`). No computador: abra `admin/index.html`.
+
+O que dá para editar pelo painel, sem mexer em código:
+
+| Aba | O que muda no site |
+|---|---|
+| Geral | faixa de aviso, horários dos cultos (aviso "Próximo culto"), WhatsApp, redes sociais, frase do rodapé |
+| Destaques | carrossel do topo (fotos, textos, botões) |
+| Agenda | carrossel "Mais formas de se conectar" |
+| Ministérios | cards de GRs e ministérios (grandes ou normais) |
+| Unidades | cards de "Planeje sua visita" e endereços do rodapé |
+| Contribuição | PIX e dados bancários |
+| Quem somos | história, fundadores (com foto) e números |
+| Administradores | quem pode entrar no painel |
+
+- Fotos enviadas pelo painel são reduzidas automaticamente (pode mandar foto do celular).
+- "Mostrar no site" desligado esconde o item sem apagar.
+- Continuam fixos no HTML: "Encontre o seu lugar", "Como se envolver" e os títulos das seções.
+
+**Dar acesso a alguém:** em Administradores, adicione o e-mail da pessoa. Ela abre o painel,
+clica em "Primeiro acesso" e cria a própria senha.
+
+**Banco de dados:** Supabase, projeto `chamachurch` (região São Paulo).
+- Estrutura e regras de segurança: `supabase/schema.sql`
+- Conteúdo inicial: `supabase/seed.sql`
+- Conexão: `js/config.js` (URL + chave pública; pode ficar no site)
+- Se o banco não responder, o site mostra o conteúdo fixo que está no `index.html`.
+
+## Área do Membro
+
+Endereço: **`/membro`** (ex.: `seudominio.com.br/membro`). No site, é o botão redondo no canto superior direito.
+
+O membro entra com **e-mail + código de acesso de 6 números** e vê:
+
+- **Contribuir**: PIX (chave, banco, favorecido) e cartão (link de pagamento configurado em Admin → Contribuição; vazio = "em breve")
+- **Minhas contribuições**: total do ano e histórico (lançado pela tesouraria no admin)
+- **Planos de leitura**: os planos dele (com progresso e "Continuar") e os outros planos da igreja, com
+  "Ver plano" e "Começar". O plano em si é feito na Bíblia do site.
+- **Onde eu sirvo** e **Meus dados**
+
+**Como funciona o acesso** (do mesmo jeito que o ClaudPlan): o membro fica numa tabela própria do banco
+(`members`), não no login do Supabase. O código de 6 números é guardado criptografado. Depois de 5 erros a conta
+trava por 15 minutos, e cada rede tem limite de 20 erros a cada 15 minutos. A sessão dura 30 dias. Ninguém lê essas
+tabelas direto: tudo passa por funções protegidas no banco (`member_login`, `member_dashboard`,
+`member_set_reading`, `member_logout`).
+
+**No admin:**
+- **Membros**: cadastrar a pessoa. Ao salvar, o código aparece na hora com o botão "Enviar pelo WhatsApp".
+  Para gerar outro código (se a pessoa perder), use o botão "Código"; o antigo deixa de valer.
+- **Contribuições**: lançar dízimos e ofertas (filtro por membro e total)
+- **Servindo**: em que time cada membro serve
+- **Planos de leitura**: cada plano é um bloco (ex.: "7 dias de jejum") com nome, texto de apresentação,
+  foto de capa e os **dias**. Em cada dia: título (opcional), o **estudo** escrito pelo pastor e as
+  **leituras da Bíblia** (ex.: "Isaías 58", "Mateus 6:16-18", "Gênesis 1-3"). O admin confere cada leitura na
+  hora. Dá para mudar a ordem dos dias e deixar o plano como rascunho (desligando "Publicado").
+
+**Membro de demonstração** (para testar; pode apagar em Admin → Membros):
+`demo@chamachurch.com.br`. Para entrar com ele, gere um código em Admin → Membros → "Código"
+(códigos de acesso não ficam escritos aqui, porque este arquivo vai para o GitHub).
+
+Banco: `supabase/membros.sql` (estrutura e segurança), `supabase/membros-exemplo.sql` (membro demo) e
+`supabase/planos.sql` (planos de leitura em dias; já aplicado). O plano antigo "Evangelho de João em 21 dias"
+(lista por data) virou um plano de 21 dias, com o que os membros já tinham marcado.
+
+**Próximo passo combinado:** contribuição automática (PIX/cartão por um serviço de pagamento, preenchendo o
+histórico sozinho).
+
+## Bíblia
+
+Endereço: **`/biblia`** (ex.: `seudominio.com.br/biblia/?r=JHN.3`). Fica no menu do site como "Bíblia".
+
+- **Versões**
+  - **Com áudio narrado:** NTLH (padrão), NAA e NVT. Texto e áudio vêm do **Bible Brain** (Faith Comes By
+    Hearing), sempre da mesma versão: o que se ouve é exatamente o que está escrito.
+  - **Só para leitura:** NVI, Bíblia Livre, Nova Bíblia Viva, O Livro (vêm da YouVersion). Nelas o botão de
+    ouvir avisa que a versão não tem áudio e oferece trocar para NTLH, NAA ou NVT (o texto muda junto).
+- **Leitura** no estilo do bible.com: título do capítulo, seções, números de versículo, poesia recuada,
+  capítulo anterior/próximo (ou setas do teclado), busca por livro ou referência ("João 3:16", "Sl 23",
+  "1co 13") e tamanho da letra (botão "Aa": no topo no computador, flutuando entre as setas no celular).
+- **Ouvir** (botão do fone): abre o player no rodapé, igual ao do bible.com: voltar 10 s, tocar/pausar,
+  avançar 10 s, nome da versão, barra de tempo, velocidade (0.75x a 2x), "Acompanhar a leitura" e fechar.
+  - **Começa direto no versículo 1.** O arquivo de áudio traz antes a introdução do livro (em Mateus são
+    2 min 24 s) e o anúncio "Livro, capítulo N". O player pula isso e mostra o tempo a partir do versículo 1.
+  - **O texto acompanha a narração** (versículo destacado) e **tocar num versículo** leva a narração até ele.
+    O botão "Acompanhar a leitura" liga e desliga o destaque.
+  - Ao terminar, passa sozinho para o próximo capítulo.
+- **De onde vêm os tempos de cada versículo:** de `biblia/tempos/<versão>/<LIVRO>.json`. Esses arquivos são
+  **medidos ouvindo a gravação**: o programa `ferramentas/gerar-tempos.py` transcreve o áudio de cada capítulo
+  no computador (Whisper), compara com o texto e anota o segundo em que cada versículo começa, encostando na
+  pausa do narrador. Os tempos que a própria API informa **não são confiáveis** (em Mateus 1 ela marcava os
+  versículos 1 e 2 no meio da introdução), por isso não são usados quando existe o arquivo medido.
+  - Se um capítulo não tiver tempos medidos, o site calcula na hora pelas pausas do narrador
+    (`biblia/alinhamento.js`) e o player mostra "acompanhamento aproximado".
+  - Para medir de novo (ou medir outra versão): `python3 ferramentas/gerar-tempos.py --versao ntlh --livros TODOS
+    --modelo /caminho/ggml-large-v3-turbo.bin`. Precisa de `whisper-cli` (whisper.cpp) e `ffmpeg`. A Bíblia
+    inteira leva cerca de 3 horas por versão num Mac recente; dá para parar e continuar. O áudio é baixado só
+    para a medição e apagado em seguida. `--reparar` procura trechos que a transcrição pulou e ouve de novo só
+    esses trechos; `--realinhar` refaz as contas sem ouvir de novo.
+- A chave do Bible Brain fica no **cofre do Supabase** (Vault) e o site busca texto e áudio pela função
+  `bible_brain` (`supabase/biblia-audio.sql`), porque a licença proíbe expor a chave. O aviso de direitos do
+  áudio aparece no fim do capítulo. Licença: grátis para uso não comercial, o site tem de ser gratuito para
+  quem usa e o áudio não pode ser oferecido para download (só tocado).
+- **Painel lateral** (botão ao lado da versão):
+  - **Explorar**: "Neste capítulo" (títulos de seção, clique para pular), notas da tradução (quando a versão
+    tem) e **versículo do dia** (referência e imagem da YouVersion, texto na versão que a pessoa está lendo).
+  - **Anotações** (só para quem entrou na Área do Membro): marcações e anotações do capítulo, com editar e
+    excluir, e o **histórico** de tudo que a pessoa já marcou e anotou.
+- **Marcar e anotar:** com o áudio fechado, tocar em versículos seleciona; dá para marcar em amarelo, verde,
+  azul ou rosa, **escrever uma anotação** e copiar. O botão **"+"** abre mais seis cores (laranja, vermelho,
+  roxo, turquesa, marrom e cinza). Tudo fica salvo no histórico do membro.
+- **Planos de leitura** (montados no admin, como no app da Bíblia): aba **Planos** no painel, com "Meus planos"
+  e os planos da igreja. Cada plano mostra a apresentação, o botão **Começar este plano** e a lista de dias.
+  - **O dia do plano** abre no lugar do capítulo: o estudo e, logo abaixo, o texto de cada leitura na versão
+    escolhida (só os versículos pedidos). Cada parte tem um "✓"; no fim, **Concluir o dia** e "Ir para o Dia 2".
+    As setas passam de um dia para o outro.
+  - "Ouvir e marcar na Bíblia" abre a leitura no leitor normal (com áudio, marcações e anotações) e um aviso no
+    topo leva de volta ao dia.
+  - Qualquer pessoa pode ler os planos; para começar um plano e salvar o progresso é preciso entrar na Área do
+    Membro. No topo do capítulo aparece o aviso "Seu plano de leitura · Dia N · Continuar".
+  - Links diretos: `biblia/?plano=<id>` (o plano) e `biblia/?plano=<id>&dia=3` (um dia).
+- **O que as APIs não oferecem:** comentários, "Sobre este capítulo", introdução escrita dos livros e vídeos.
+- Configuração em `js/config.js`: `bibleVersion` (versão padrão: `'ntlh'`, `'naa'`, `'nvt'` ou o número de uma
+  versão da YouVersion, como `129` para a NVI) e `bibleKey` (chave da YouVersion: versões só de leitura e
+  versículo do dia).
+- Banco: `supabase/biblia.sql` (marcações), `supabase/biblia-anotacoes.sql` (anotações e histórico),
+  `supabase/biblia-cores.sql` (cores extras de marcação, já aplicado), `supabase/biblia-plano.sql` (plano de
+  leitura visível na Bíblia, já aplicado) e `supabase/biblia-audio.sql` (texto e
+  áudio pelo Bible Brain).
+
+### Ver o site no computador
+
+`python3 ferramentas/servidor-local.py` e abra `http://localhost:8080`. Esse servidor avisa o navegador para
+nunca usar cópia antiga dos arquivos: depois de qualquer mudança, basta recarregar a página.
+
+## Fotos
+
+Coloque os arquivos em `assets/img/` com estes nomes exatos. Enquanto a foto
+não existir, aparece um bloco cinza no lugar (como na referência).
+
+| Arquivo | Uso | Tamanho sugerido |
+|---|---|---|
+| `hero-1.jpg` | destaque 1, boas-vindas (foto de culto) | 2880×1300 |
+| `hero-2.jpg` | destaque 2, templo da Ponta Negra | 2880×1300 |
+| `hero-3.jpg` | destaque 3, arte da última mensagem | 2880×1300 |
+| `conectar-1.jpg` … `conectar-5.jpg` | Há Esperança, Ele Virá, Love Day, Moçambique, Batismo | 1970×1110 |
+| `min-gr.jpg`, `min-skyhouse.jpg`, `min-kids.jpg`, `min-jovens.jpg`, `min-ame.jpg`, `min-louvor.jpg`, `min-chama-do-bem.jpg`, `min-missoes.jpg` | GRs e ministérios | 1200×800 |
+| `fundadores.jpg` | Ap. Richard e Ap. Giseli Mattos | 1200×900 |
+| `servir.jpg`, `liderar.jpg`, `contribuir.jpg` | "Como se envolver" | 1200×600 |
+
+Dica: exporte em JPG com qualidade ~80% para o site carregar rápido.
+
+**Pelo admin** (o jeito normal): envie a foto de qualquer tamanho e abre a janela **"Posicionar foto"**, com
+quadros no formato exato de cada lugar do site (computador e celular). Arraste a foto para escolher o que
+aparece e use "Aproximar" para dar zoom; depois clique em Salvar. A foto nunca estica: ela preenche o quadro
+e corta o excesso. O botão "Posicionar foto" fica ao lado da foto para ajustar de novo quando quiser.
+A posição é guardada no fim do link da foto (ex.: `...foto.jpg#pos=50,30&z=1.2`).
+
+## Logo
+
+Feito a partir dos arquivos oficiais (`CC-LOGO BRANCO Grande.png` e `CC-LOGO PRETO.png`):
+
+- `assets/img/logo-branco.png`: versão leve usada no site.
+- `assets/img/logo-preto.png`, `icone-branco.png`, `icone-preto.png`: versões extras, guardadas para uso futuro.
+- `assets/favicon.png`, `assets/apple-touch-icon.png` e `assets/img/og.jpg` (imagem de compartilhamento) foram gerados a partir do logo.
+
+Os dois arquivos originais na raiz não são usados pelo site.
+
+## Publicar
+
+Qualquer hospedagem de site estático serve. As mais simples:
+
+- **Netlify Drop** (app.netlify.com/drop): arraste a pasta inteira e pronto.
+- **Vercel** ou **GitHub Pages**: gratuitos, permitem domínio próprio.
+- **Hostinger / Locaweb**: envie os arquivos para a pasta `public_html`.
