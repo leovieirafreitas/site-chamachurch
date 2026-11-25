@@ -850,6 +850,7 @@
     if (state.leaveGuard && !state.leaveGuard()) return;
     state.leaveGuard = null;
     state.tab = k;
+    window.scrollTo({ top: 0 });
     if (location.hash.slice(1) !== k) { try { history.replaceState(null, '', `#${k}`); } catch { /* ignora */ } }
     root.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === k ? 'page' : 'false'));
     const tab = TABS.find((t) => t.k === k);

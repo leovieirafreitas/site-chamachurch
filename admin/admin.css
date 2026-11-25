@@ -53,7 +53,11 @@
 .a-top .btn { height: 36px; padding: 0 14px; font-size: 14px; }
 
 .a-layout { display: grid; grid-template-columns: 232px 1fr; min-height: calc(100vh - 64px); }
-.a-nav { padding: 20px 12px; border-right: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 2px; }
+.a-nav {
+  /* o menu fica parado ao lado enquanto a página rola */
+  position: sticky; top: 64px; align-self: start; height: calc(100vh - 64px); height: calc(100dvh - 64px); overflow-y: auto; overscroll-behavior: contain;
+  padding: 20px 12px; border-right: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 2px;
+}
 .a-nav button { text-align: left; padding: 10px 14px; border-radius: 10px; font-size: 15px; color: var(--soft); transition: background-color .2s, color .2s; }
 .a-nav button:hover { background: #161616; color: #fff; }
 .a-nav button[aria-current="page"] { background: var(--surface-2); color: #fff; font-weight: 600; }
@@ -205,7 +209,7 @@
 }
 @media (max-width: 860px) {
   .a-layout { grid-template-columns: 1fr; }
-  .a-nav { flex-direction: row; overflow-x: auto; padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--line-soft); scrollbar-width: none; }
+  .a-nav { position: sticky; top: 64px; z-index: 15; height: auto; overflow-y: hidden; background: var(--bg); flex-direction: row; overflow-x: auto; padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--line-soft); scrollbar-width: none; }
   .a-nav::-webkit-scrollbar { display: none; }
   .a-nav button { white-space: nowrap; }
   .a-nav__sep { display: none; }
