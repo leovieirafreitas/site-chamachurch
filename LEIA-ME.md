@@ -57,8 +57,11 @@ O que dá para editar pelo painel, sem mexer em código:
 | Agenda | carrossel "Mais formas de se conectar" |
 | Ministérios | cards de GRs e ministérios (grandes ou normais) |
 | Unidades | cards de "Planeje sua visita" e endereços do rodapé |
+| Times de voluntários | os times da página Servir (nome, frase, texto, foto) |
+| Página Servir | topo, textos, 3 fotos do carrossel e perguntas frequentes da página Servir |
 | Contribuição | PIX e dados bancários |
 | Quem somos | história, fundadores (com foto) e números |
+| Planos de leitura | planos da Bíblia em dias (estudo + leituras) |
 | Administradores | quem pode entrar no painel |
 
 - Fotos enviadas pelo painel são reduzidas automaticamente (pode mandar foto do celular).
@@ -67,6 +70,13 @@ O que dá para editar pelo painel, sem mexer em código:
 
 **Dar acesso a alguém:** em Administradores, adicione o e-mail da pessoa. Ela abre o painel,
 clica em "Primeiro acesso" e cria a própria senha.
+
+**Página Servir** (`/servir/`), no modelo da página de voluntários da referência: topo com foto, "Use seus
+dons", carrossel de fotos, 3 passos ("Conheça os times", "Fale com a gente", "Comece a servir"), "Encontre o
+seu time" (cada time com o botão "Quero servir neste time", que abre o WhatsApp com o nome do time), chamada
+final e perguntas frequentes. No computador, um índice à direita acompanha a parte da página que está na tela.
+O "Servir" do menu, do menu lateral, do rodapé e o "Saiba mais" de "Como se envolver" levam para ela.
+Banco: `supabase/servir.sql` (times) e `supabase/servir-textos.sql` (textos iniciais; já aplicados).
 
 **Banco de dados:** Supabase, projeto `chamachurch` (região São Paulo).
 - Estrutura e regras de segurança: `supabase/schema.sql`
@@ -218,5 +228,8 @@ Os dois arquivos originais na raiz não são usados pelo site.
 Qualquer hospedagem de site estático serve. As mais simples:
 
 - **Netlify Drop** (app.netlify.com/drop): arraste a pasta inteira e pronto.
-- **Vercel** ou **GitHub Pages**: gratuitos, permitem domínio próprio.
+- **Vercel** ou **GitHub Pages**: gratuitos, permitem domínio próprio. Está publicado na Vercel em
+  `site-chamachurch.vercel.app`, a partir do GitHub (`leovieirafreitas/site-chamachurch`): cada envio para o
+  GitHub publica sozinho. Não precisa de variáveis de ambiente (a conexão fica em `js/config.js`). O
+  `vercel.json` faz `/admin`, `/membro`, `/biblia` e `/servir` abrirem com a barra no fim.
 - **Hostinger / Locaweb**: envie os arquivos para a pasta `public_html`.

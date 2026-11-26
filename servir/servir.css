@@ -1,0 +1,113 @@
+/* =========================================================
+   Página Servir (voluntários), no modelo da página eTeams da referência
+   ========================================================= */
+
+/* ---------- topo ---------- */
+.sv-hero { position: relative; background: var(--bg-alt); }
+.sv-hero__media { position: relative; aspect-ratio: 1440 / 560; min-height: 380px; max-height: calc(100svh - var(--header-h) - 40px); overflow: hidden; background: var(--placeholder); }
+.sv-hero__media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scale(var(--z, 1)); }
+.sv-hero__media::after { content: ""; position: absolute; inset: 0; background: linear-gradient(0deg, rgba(0, 0, 0, .78) 0%, rgba(0, 0, 0, .3) 34%, rgba(0, 0, 0, 0) 60%); }
+.sv-hero__content {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 1;
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 20px 32px; padding-bottom: clamp(24px, 4vw, 40px);
+}
+.sv-hero h1 { font-size: clamp(1.75rem, 3.2vw, 2.4rem); line-height: 1.15; }
+.sv-hero p { margin-top: 4px; font-size: 18px; color: #e5e5e5; }
+.sv-hero .btn { min-width: 300px; }
+
+/* ---------- coluna do texto + índice à direita ---------- */
+.sv-layout { display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: 56px; padding-block: clamp(40px, 6vw, 64px) clamp(64px, 8vw, 96px); }
+.sv-body { min-width: 0; }
+.sv-sec { margin-bottom: clamp(56px, 7vw, 80px); scroll-margin-top: calc(var(--header-h) + 16px); }
+.sv-sec > h2, .sv-teams > h2 { font-size: clamp(1.8rem, 3vw, 2.4rem); line-height: 1.15; letter-spacing: -.01em; }
+.sv-lead { margin-top: 12px; max-width: 72ch; font-size: 17px; line-height: 1.6; color: var(--soft); }
+.sv-center { margin-top: 28px; text-align: center; }
+.sv-link { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.sv-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+.sv-spy {
+  position: sticky; top: calc(var(--header-h) + 24px); align-self: start;
+  display: grid; text-align: right; border-right: 2px solid #3a3a3a;
+}
+.sv-spy a { position: relative; padding: 10px 20px; font-size: 15px; font-weight: 600; color: var(--muted); transition: color .2s; }
+.sv-spy a:hover { color: #fff; }
+.sv-spy a[aria-current="true"] { color: #fff; }
+.sv-spy a[aria-current="true"]::after { content: ""; position: absolute; top: 0; bottom: 0; right: -2px; width: 2px; background: #fff; }
+
+/* ---------- carrossel de fotos ---------- */
+.sv-carousel { position: relative; margin-top: 32px; }
+.sv-carousel__track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth; border-radius: var(--radius); scrollbar-width: none; }
+.sv-carousel__track::-webkit-scrollbar { display: none; }
+.sv-slide { position: relative; flex: 0 0 100%; margin: 0; aspect-ratio: 16 / 9; scroll-snap-align: start; background: var(--surface-2); overflow: hidden; }
+.sv-slide__media { position: absolute; inset: 0; background: var(--placeholder); }
+.sv-slide__media img { width: 100%; height: 100%; object-fit: cover; transform: scale(var(--z, 1)); }
+.sv-slide::after { content: ""; position: absolute; inset: 0; background: linear-gradient(0deg, rgba(0, 0, 0, .7) 0%, rgba(0, 0, 0, 0) 45%); pointer-events: none; }
+.sv-slide figcaption { position: absolute; left: clamp(18px, 3vw, 28px); right: 18px; bottom: clamp(18px, 3vw, 28px); z-index: 1; font-size: clamp(1.3rem, 2.4vw, 1.75rem); font-weight: 700; line-height: 1.2; }
+.sv-carousel__btn {
+  position: absolute; top: 50%; z-index: 2; transform: translateY(-50%);
+  width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(40, 40, 40, .85); color: #fff; transition: background-color .2s, opacity .2s;
+}
+.sv-carousel__btn:hover { background: #3a3a3a; }
+.sv-carousel__btn:disabled { opacity: 0; pointer-events: none; }
+.sv-carousel__btn--prev { left: 18px; }
+.sv-carousel__btn--next { right: 18px; }
+.sv-carousel + .dots { padding-top: 16px; }
+
+/* ---------- passos ---------- */
+.sv-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 32px; list-style: none; }
+.sv-step { padding: 24px; border-radius: var(--radius); background: #1c1c1c; }
+.sv-step .i { width: 30px; height: 30px; color: #d4d4d4; }
+.sv-step h3 { margin-top: 18px; font-size: 21px; line-height: 1.3; }
+.sv-step p { margin-top: 8px; font-size: 16px; line-height: 1.6; color: var(--soft); }
+
+/* ---------- times ---------- */
+.sv-teams { padding: clamp(24px, 3.5vw, 32px); border-radius: 20px; background: #1a1a1a; }
+.sv-team { margin-top: 48px; }
+.sv-team h3 { font-size: clamp(1.35rem, 2.2vw, 1.6rem); margin-bottom: 16px; }
+.sv-team__card { position: relative; border-radius: var(--radius); overflow: hidden; background: #262626; }
+.sv-team__media { position: relative; aspect-ratio: 16 / 9; background: var(--placeholder); }
+.sv-team__media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scale(var(--z, 1)); }
+.sv-team__card:not(.sv-team__card--noimg)::after { content: ""; position: absolute; inset: 0; background: linear-gradient(0deg, rgba(0, 0, 0, .75) 0%, rgba(0, 0, 0, 0) 42%); pointer-events: none; }
+.sv-team__tag { font-size: clamp(1.2rem, 2.2vw, 1.5rem); font-weight: 700; line-height: 1.25; }
+.sv-team__card:not(.sv-team__card--noimg) .sv-team__tag { position: absolute; left: 24px; right: 24px; bottom: 22px; z-index: 1; }
+.sv-team__card--noimg { padding: 28px 24px; background: linear-gradient(135deg, #2b2b2b, #1f1f1f); }
+.sv-team__desc { margin-top: 18px; font-size: 17px; line-height: 1.6; color: var(--soft); max-width: 72ch; }
+.sv-team .btn { margin-top: 18px; }
+
+/* ---------- chamada ---------- */
+.sv-cta { display: grid; justify-items: center; gap: 8px; margin-bottom: clamp(56px, 7vw, 80px); padding: clamp(32px, 5vw, 48px) 24px; border-radius: 20px; background: #1a1a1a; text-align: center; }
+.sv-cta__icon { width: 56px; height: 56px; margin-bottom: 8px; }
+.sv-cta h2 { font-size: clamp(1.35rem, 2.4vw, 1.7rem); line-height: 1.25; }
+.sv-cta p { color: var(--soft); }
+.sv-cta .btn { margin-top: 14px; min-width: min(360px, 100%); }
+
+/* ---------- perguntas ---------- */
+.sv-faq { margin-top: 20px; }
+.sv-faq__item { border-bottom: 1px solid #262626; }
+.sv-faq__item summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 22px 12px; font-size: 18px; font-weight: 500; cursor: pointer; list-style: none;
+}
+.sv-faq__item summary::-webkit-details-marker { display: none; }
+.sv-faq__item summary:hover { color: #e5e5e5; }
+.sv-faq__item summary .i { flex: none; transition: transform .25s; color: var(--soft); }
+.sv-faq__item[open] summary .i { transform: rotate(180deg); }
+.sv-faq__item p { padding: 0 12px 22px; font-size: 16px; line-height: 1.65; color: var(--soft); white-space: pre-line; max-width: 75ch; }
+
+/* ---------- telas menores ---------- */
+@media (max-width: 1024px) {
+  .sv-layout { grid-template-columns: minmax(0, 1fr); }
+  .sv-spy { display: none; }
+}
+@media (max-width: 720px) {
+  .sv-hero__media { aspect-ratio: 4 / 5; max-height: none; min-height: 0; }
+  .sv-hero__content { flex-direction: column; align-items: stretch; }
+  .sv-hero .btn { min-width: 0; width: 100%; }
+  .sv-steps { grid-template-columns: 1fr; }
+  .sv-carousel__btn { display: none; }
+  .sv-slide { aspect-ratio: 4 / 3; }
+  .sv-team__media { aspect-ratio: 4 / 3; }
+  .sv-faq__item summary { font-size: 17px; padding-inline: 4px; }
+  .sv-faq__item p { padding-inline: 4px; }
+}

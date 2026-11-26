@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <!-- aberto sem a barra no fim (ex.: /servir): vai para /servir/, senão os arquivos da página não carregam -->
+  <script>if (!/(\/|\.html)$/.test(location.pathname)) location.replace(location.pathname + '/' + location.search + location.hash);</script>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Servir · Chama Church</title>
+  <meta name="description" content="Seja voluntário na Chama Church: recepção, kids, mídia, louvor e ação social. Use seus dons para edificar a igreja.">
+  <meta name="theme-color" content="#0a0a0a">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Servir · Chama Church">
+  <meta property="og:description" content="Use seus dons. Sirva na Chama.">
+  <link rel="icon" href="../assets/favicon.png" type="image/png">
+  <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/style.css?v=20261125h">
+  <link rel="stylesheet" href="servir.css?v=20261125h">
+</head>
+<body>
+
+<!-- Ícones -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-menu" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M9.5 6l6 6-6 6"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M14.5 6l-6 6 6 6"/></symbol>
+  <symbol id="i-building" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 20.5h18M4.5 20.5V5.5h9v15M13.5 9.5h6v11"/><path d="M7.5 9h3M7.5 12.5h3M7.5 16h3M16 13h1M16 16.5h1" stroke-linecap="round"/></g></symbol>
+  <symbol id="i-screen" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8" stroke-linecap="round"/><path d="M10.3 8.2v5.6l4.6-2.8z" fill="currentColor"/></g></symbol>
+  <symbol id="i-house" viewBox="0 0 24 24"><path fill="currentColor" d="M12 3.2 2.8 10.6l1.2 1.5 1.5-1.2V20h5v-5.5h3V20h5v-9.1l1.5 1.2 1.2-1.5z"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></g></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></g></symbol>
+  <symbol id="i-instagram" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.4" cy="6.6" r="1.1" fill="currentColor" stroke="none"/></g></symbol>
+  <symbol id="i-youtube" viewBox="0 0 24 24"><path fill="currentColor" d="M21.6 7.2a2.6 2.6 0 0 0-1.8-1.8C18.2 5 12 5 12 5s-6.2 0-7.8.4a2.6 2.6 0 0 0-1.8 1.8A27 27 0 0 0 2 12a27 27 0 0 0 .4 4.8 2.6 2.6 0 0 0 1.8 1.8C5.8 19 12 19 12 19s6.2 0 7.8-.4a2.6 2.6 0 0 0 1.8-1.8A27 27 0 0 0 22 12a27 27 0 0 0-.4-4.8zM10 15V9l5.2 3z"/></symbol>
+  <symbol id="i-facebook" viewBox="0 0 24 24"><path fill="currentColor" d="M13.5 21v-7.5H16l.4-3h-2.9V8.6c0-.9.3-1.5 1.5-1.5h1.5V4.4c-.3 0-1.2-.1-2.2-.1-2.2 0-3.8 1.4-3.8 3.9v2.3H8v3h2.5V21z"/></symbol>
+  <symbol id="i-bible" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h10.5A1.5 1.5 0 0 1 19 4.5V21H7a2.5 2.5 0 0 1-2.5-2.5v-13A2.5 2.5 0 0 1 7 3z"/><path d="M4.5 18.5A2.5 2.5 0 0 1 7 16h12"/><path d="M12 6v6.4M9.6 8.3h4.8"/></g></symbol>
+  <symbol id="i-m-house" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.2L12 4.5l8 6.7"/><path d="M6.3 9.5v10h11.4v-10"/><path d="M10 19.5v-5h4v5"/></g></symbol>
+  <symbol id="i-m-live" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="12.5" rx="2"/><path d="M10.2 8.4v4.8l4.1-2.4z" fill="currentColor"/><path d="M8.5 20.5h7"/></g></symbol>
+  <symbol id="i-m-group" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.2" r="2.6"/><circle cx="5.6" cy="10.2" r="2"/><circle cx="18.4" cy="10.2" r="2"/><path d="M7.4 18.8c0-2.6 2.1-4.6 4.6-4.6s4.6 2 4.6 4.6"/><path d="M2.6 18.3c0-1.9 1.3-3.4 3-3.4.7 0 1.3.2 1.8.6"/><path d="M21.4 18.3c0-1.9-1.3-3.4-3-3.4-.7 0-1.3.2-1.8.6"/></g></symbol>
+  <symbol id="i-m-give" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 12.2s-3.7-2.2-3.7-4.8a2.1 2.1 0 0 1 3.7-1.3 2.1 2.1 0 0 1 3.7 1.3c0 2.6-3.7 4.8-3.7 4.8z"/><path d="M3 15h2.6v5.6H3z"/><path d="M5.6 16.1l2.9-1.2a2 2 0 0 1 1.6 0l2.8 1.2a1.2 1.2 0 0 1-.7 2.3l-2.9-.4"/><path d="M5.6 19.6l5.2 1 6.2-3.1 2.9-1.6a1.3 1.3 0 0 0-1.3-2.3l-4.4 2.1"/></g></symbol>
+  <symbol id="i-m-serve" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.4" cy="5" r="2.1"/><path d="M7.8 21v-7.6a2.6 2.6 0 0 1 2.6-2.6h2l3.1-5"/><path d="M13 13.6V21"/></g></symbol>
+  <symbol id="i-m-calendar" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 9.6h17M8 3v4M16 3v4"/></g></symbol>
+  <symbol id="i-m-bible" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h10.5A1.5 1.5 0 0 1 19 4.5V21H7a2.5 2.5 0 0 1-2.5-2.5v-13A2.5 2.5 0 0 1 7 3z"/><path d="M4.5 18.5A2.5 2.5 0 0 1 7 16h12"/><path d="M12 6v6.4M9.6 8.3h4.8"/></g></symbol>
+  <symbol id="i-m-info" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.8"/><path d="M12 11v5.8M12 7.7v.1"/></g></symbol>
+  <symbol id="i-m-pray" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5h16v11H9.2L4 20.4z"/><path d="M12 14s-2.9-1.7-2.9-3.7a1.6 1.6 0 0 1 2.9-1 1.6 1.6 0 0 1 2.9 1c0 2-2.9 3.7-2.9 3.7z"/></g></symbol>
+  <symbol id="i-m-user" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.9"/><path d="M4.6 20.4c0-3.6 3.3-6 7.4-6s7.4 2.4 7.4 6"/></g></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path fill="currentColor" d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zm0 2c-4.4 0-8 2.4-8 5.4V21h16v-1.6c0-3-3.6-5.4-8-5.4z"/></symbol>
+  <symbol id="i-whatsapp" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 11.7A8.5 8.5 0 0 1 8 19.2l-4.5 1.3 1.4-4.3a8.5 8.5 0 1 1 15.6-4.5z"/><path d="M9.2 8.6c.2 2.9 3.2 5.9 6.1 6.1l1.2-1.5-2-1.1-.9.8a4.2 4.2 0 0 1-2.6-2.6l.8-.9-1.1-2z"/></g></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></g></symbol>
+  <symbol id="i-user-check" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.5" cy="7.5" r="3.6"/><path d="M3 20c0-3.5 2.9-6 6.5-6 1.3 0 2.5.3 3.5.9"/><path d="M14.5 17.5l2.2 2.2 4.3-4.6"/></g></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 9.5l6 6 6-6"/></symbol>
+</svg>
+
+<a class="skip" href="#conteudo">Pular para o conteúdo</a>
+
+<!-- ================= CABEÇALHO (o mesmo do site) ================= -->
+<header class="header">
+  <div class="header__inner">
+    <button class="icon-btn menu-btn" type="button" aria-label="Abrir menu" aria-expanded="false" aria-controls="drawer"><svg class="i"><use href="#i-menu"/></svg></button>
+    <a class="logo" href="../" aria-label="Chama Church, início"><img src="../assets/img/logo-branco.png" alt="Chama Church" width="900" height="300"></a>
+    <nav class="header__nav" aria-label="Principal">
+      <a href="../#contribua">Contribua</a>
+      <a href="../#familia">GRs</a>
+      <a href="servir/">Servir</a>
+      <a href="../#conectar">Agenda</a>
+      <a class="nav-bible" href="../biblia/"><svg class="i" aria-hidden="true"><use href="#i-bible"/></svg>Bíblia</a>
+      <a href="../#sobre">Sobre</a>
+      <a href="../#visite">Unidades</a>
+    </nav>
+    <div class="header__actions">
+      <a class="avatar-btn avatar-btn--bible" href="../biblia/" aria-label="Bíblia" title="Bíblia"><svg class="i"><use href="#i-bible"/></svg></a>
+      <a class="avatar-btn" href="../membro/" aria-label="Área do Membro" title="Área do Membro"><svg class="i i--sm"><use href="#i-user"/></svg></a>
+    </div>
+  </div>
+</header>
+
+<!-- ================= MENU LATERAL ================= -->
+<div class="drawer" id="drawer" aria-hidden="true">
+  <div class="drawer__backdrop" data-drawer-close></div>
+  <aside class="drawer__panel" aria-labelledby="drawer-title">
+    <div class="drawer__head">
+      <h2 class="drawer__title" id="drawer-title">Envolva-se</h2>
+      <button class="icon-btn" type="button" aria-label="Fechar menu" data-drawer-close><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <nav class="drawer__nav" aria-label="Menu">
+      <a href="../#visite"><svg class="i" aria-hidden="true"><use href="#i-m-house"/></svg><strong>Visite a Chama</strong><small>Unidades e horários dos cultos</small></a>
+      <a href="https://www.youtube.com/@chamachurch" target="_blank" rel="noopener"><svg class="i" aria-hidden="true"><use href="#i-m-live"/></svg><strong>Mensagens</strong><small>Assista de onde estiver</small></a>
+      <a href="../#familia"><svg class="i" aria-hidden="true"><use href="#i-m-group"/></svg><strong>GRs</strong><small>Relacionamentos que fazem crescer</small></a>
+      <a href="../#contribua"><svg class="i" aria-hidden="true"><use href="#i-m-give"/></svg><strong>Contribua</strong><small>Generosidade em ação</small></a>
+      <a href="servir/"><svg class="i" aria-hidden="true"><use href="#i-m-serve"/></svg><strong>Servir</strong><small>Sirva na sua unidade</small></a>
+      <a href="../#conectar"><svg class="i" aria-hidden="true"><use href="#i-m-calendar"/></svg><strong>Agenda</strong><small>Eventos e encontros</small></a>
+      <a href="../biblia/"><svg class="i" aria-hidden="true"><use href="#i-m-bible"/></svg><strong>Bíblia</strong><small>Leia, ouça e faça planos</small></a>
+      <a href="../#sobre"><svg class="i" aria-hidden="true"><use href="#i-m-info"/></svg><strong>Quem somos</strong><small>A nossa história</small></a>
+      <a href="https://wa.me/5592984045474?text=Ol%C3%A1!%20Gostaria%20de%20fazer%20um%20pedido%20de%20ora%C3%A7%C3%A3o." target="_blank" rel="noopener"><svg class="i" aria-hidden="true"><use href="#i-m-pray"/></svg><strong>Pedido de oração</strong><small>Estamos com você</small></a>
+      <a href="../membro/"><svg class="i" aria-hidden="true"><use href="#i-m-user"/></svg><strong>Área do Membro</strong><small>Contribuições e planos</small></a>
+    </nav>
+    <div class="drawer__foot">
+      <div class="socials">
+        <a href="https://www.instagram.com/chamachurch/" target="_blank" rel="noopener" aria-label="Instagram"><svg class="i i--sm"><use href="#i-instagram"/></svg></a>
+        <a href="https://www.youtube.com/@chamachurch" target="_blank" rel="noopener" aria-label="YouTube"><svg class="i i--sm"><use href="#i-youtube"/></svg></a>
+        <a href="https://www.facebook.com/ChamaChurch/" target="_blank" rel="noopener" aria-label="Facebook"><svg class="i i--sm"><use href="#i-facebook"/></svg></a>
+        <a href="https://wa.me/5592984045474" target="_blank" rel="noopener" aria-label="WhatsApp"><svg class="i i--sm"><use href="#i-whatsapp"/></svg></a>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<main id="conteudo">
+  <!-- ================= TOPO ================= -->
+  <section class="sv-hero" aria-labelledby="sv-title">
+    <div class="sv-hero__media" data-s-img="servir_photo"><img src="https://rjjfoytdsgyijgmktvum.supabase.co/storage/v1/object/public/site/destaques/1795563436816-953sz6.jpg" alt="" fetchpriority="high" onerror="this.remove()"></div>
+    <div class="container sv-hero__content">
+      <div>
+        <h1 id="sv-title" data-s="servir_title">Seja voluntário na Chama</h1>
+        <p data-s="servir_subtitle">Encontre o seu propósito.</p>
+      </div>
+      <a class="btn btn--white btn--wide" href="#times">Quero servir</a>
+    </div>
+  </section>
+
+  <div class="container sv-layout">
+    <div class="sv-body">
+      <!-- ================= SOBRE ================= -->
+      <section class="sv-sec" id="sobre-servir">
+        <h2 data-s="servir_intro_title">Use seus dons. Sirva na Chama.</h2>
+        <p class="sv-lead" data-s="servir_intro">Servir é um dos melhores jeitos de se conectar na Chama Church. Seja recebendo quem chega, cuidando das crianças, no som e na transmissão ou na ação social, Deus te deu dons únicos para edificar a Igreja dEle. Vamos te ajudar a encontrar o time certo para colocá-los em ação.</p>
+        <div class="sv-carousel" data-sv-carousel>
+          <div class="sv-carousel__track" data-sv-track>
+            <figure class="sv-slide"><div class="sv-slide__media" data-s-img="servir_foto1"></div><figcaption data-s="servir_legenda1">Crie laços de verdade</figcaption></figure>
+            <figure class="sv-slide"><div class="sv-slide__media" data-s-img="servir_foto2"></div><figcaption data-s="servir_legenda2">Faça diferença na vida das pessoas</figcaption></figure>
+            <figure class="sv-slide"><div class="sv-slide__media" data-s-img="servir_foto3"></div><figcaption data-s="servir_legenda3">Receba bem quem chega</figcaption></figure>
+          </div>
+          <button class="sv-carousel__btn sv-carousel__btn--prev" type="button" data-sv-prev aria-label="Foto anterior"><svg class="i"><use href="#i-left"/></svg></button>
+          <button class="sv-carousel__btn sv-carousel__btn--next" type="button" data-sv-next aria-label="Próxima foto"><svg class="i"><use href="#i-right"/></svg></button>
+        </div>
+        <div class="dots" data-sv-dots></div>
+      </section>
+
+      <!-- ================= COMO ENTRAR ================= -->
+      <section class="sv-sec" id="como-entrar">
+        <h2>Faça a diferença e edifique a igreja</h2>
+        <p class="sv-lead">Mal podemos esperar para ver como Deus vai usar seus dons, sua paixão e o seu tempo. Siga os passos abaixo e encontre o lugar certo para você servir.</p>
+        <ol class="sv-steps">
+          <li class="sv-step"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><h3>Conheça os times</h3><p>Veja como cada time serve e descubra qual combina com os seus dons.</p></li>
+          <li class="sv-step"><svg class="i" aria-hidden="true"><use href="#i-user-check"/></svg><h3>Fale com a gente</h3><p>Mande uma mensagem dizendo qual time te interessa. A gente te explica como funciona e te apresenta ao líder do time.</p></li>
+          <li class="sv-step"><svg class="i" aria-hidden="true"><use href="#i-m-serve"/></svg><h3>Comece a servir</h3><p>Sirva junto com o seu time e veja Deus agir através dos seus dons na vida das pessoas.</p></li>
+        </ol>
+        <p class="sv-center"><a class="sv-link" href="https://wa.me/5592984045474?text=Ol%C3%A1!%20Quero%20ser%20volunt%C3%A1rio%20na%20Chama%20Church." target="_blank" rel="noopener">Quero ser voluntário<svg class="i i--sm" aria-hidden="true"><use href="#i-right"/></svg></a></p>
+      </section>
+
+      <!-- ================= TIMES ================= -->
+      <section class="sv-sec sv-teams" id="times">
+        <h2>Encontre o seu time</h2>
+        <p class="sv-lead">Descubra onde o seu chamado encontra as necessidades da nossa igreja. Se você gosta de gente, de bastidores ou de criar, tem um lugar para você fazer diferença. Servir na Chama é crescer, aprender a liderar e fazer parte de algo maior do que você.</p>
+        <div data-teams>
+          <article class="sv-team">
+            <h3>Recepção</h3>
+            <div class="sv-team__card sv-team__card--noimg"><p class="sv-team__tag">Receba cada pessoa como família</p></div>
+            <p class="sv-team__desc">Seja o primeiro sorriso de quem chega. Do estacionamento à porta, até ajudar quem vem pela primeira vez a encontrar um lugar, você faz cada pessoa se sentir vista, amada e pronta para viver a presença de Deus.</p>
+            <a class="btn btn--gray" href="https://wa.me/5592984045474?text=Ol%C3%A1!%20Quero%20servir%20no%20time%20Recep%C3%A7%C3%A3o." target="_blank" rel="noopener">Quero servir neste time</a>
+          </article>
+          <article class="sv-team">
+            <h3>Chama Kids</h3>
+            <div class="sv-team__card sv-team__card--noimg"><p class="sv-team__tag">Ensine o caminho desde cedo</p></div>
+            <p class="sv-team__desc">Ajude as crianças a conhecerem Jesus com aulas bíblicas, louvor e brincadeiras. Seja cuidando direto das crianças ou ajudando nos bastidores, você cria um lugar onde elas crescem na fé e amam vir à igreja.</p>
+            <a class="btn btn--gray" href="https://wa.me/5592984045474?text=Ol%C3%A1!%20Quero%20servir%20no%20time%20Chama%20Kids." target="_blank" rel="noopener">Quero servir neste time</a>
+          </article>
+          <article class="sv-team">
+            <h3>Mídia e produção</h3>
+            <div class="sv-team__card sv-team__card--noimg"><p class="sv-team__tag">Prepare o ambiente para o culto</p></div>
+            <p class="sv-team__desc">Som, luz, telão, câmeras, transmissão e redes sociais. Você ajuda a criar cultos que levam as pessoas à presença de Deus, aqui e de onde estiverem assistindo. Não precisa ter experiência: a gente ensina.</p>
+            <a class="btn btn--gray" href="https://wa.me/5592984045474?text=Ol%C3%A1!%20Quero%20servir%20no%20time%20M%C3%ADdia%20e%20produ%C3%A7%C3%A3o." target="_blank" rel="noopener">Quero servir neste time</a>
+          </article>
+          <article class="sv-team">
+            <h3>Louvor</h3>
+            <div class="sv-team__card sv-team__card--noimg"><p class="sv-team__tag">Leve as pessoas à presença de Deus</p></div>
+            <p class="sv-team__desc">Músicos e cantores que servem nos cultos de cada unidade, criando um ambiente de adoração para que as pessoas encontrem Deus.</p>
+            <a class="btn btn--gray" href="https://wa.me/5592984045474?text=Ol%C3%A1!%20Quero%20servir%20no%20time%20Louvor." target="_blank" rel="noopener">Quero servir neste time</a>
+          </article>
+          <article class="sv-team">
+            <h3>Ação social</h3>
+            <div class="sv-team__card sv-team__card--noimg"><p class="sv-team__tag">Ame a Deus servindo o próximo</p></div>
+            <p class="sv-team__desc">Com o Instituto Chama do Bem, você serve famílias e comunidades de Manaus com doações, visitas e projetos sociais, e vê de perto o que Deus pode fazer através de você.</p>
+            <a class="btn btn--gray" href="https://wa.me/5592984045474?text=Ol%C3%A1!%20Quero%20servir%20no%20time%20A%C3%A7%C3%A3o%20social." target="_blank" rel="noopener">Quero servir neste time</a>
+          </article>
+        </div>
+      </section>
+
+      <!-- ================= CHAMADA ================= -->
+      <section class="sv-cta">
+        <img class="sv-cta__icon" src="../assets/img/icone-branco.png" alt="" width="56" height="56">
+        <h2>Veja o que Deus pode fazer através de você.</h2>
+        <p>Fale com a gente para servir na sua unidade: Cidade Nova ou Ponta Negra.</p>
+        <a class="btn btn--white btn--wide" href="https://wa.me/5592984045474?text=Ol%C3%A1!%20Quero%20servir%20na%20Chama%20Church." target="_blank" rel="noopener">Quero servir</a>
+      </section>
+
+      <!-- ================= PERGUNTAS ================= -->
+      <section class="sv-sec" id="perguntas">
+        <h2>Perguntas frequentes</h2>
+        <div class="sv-faq" data-faq>
+          <details class="sv-faq__item">
+            <summary>Quais times de voluntários existem na Chama?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+            <p>Recepção, Chama Kids, mídia e produção, louvor e ação social. Veja como cada um serve em “Encontre o seu time”, aqui nesta página.</p>
+          </details>
+          <details class="sv-faq__item">
+            <summary>Como eu começo?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+            <p>Escolha um time e toque em “Quero servir neste time”. Você fala direto com a gente pelo WhatsApp e a gente te explica os próximos passos.</p>
+          </details>
+          <details class="sv-faq__item">
+            <summary>Preciso ter experiência?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+            <p>Não. Cada time ensina o que for preciso. O mais importante é a vontade de servir.</p>
+          </details>
+          <details class="sv-faq__item">
+            <summary>Quanto tempo vou precisar dedicar?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+            <p>Depende do time e da escala. Fale com a gente para combinar algo que caiba na sua rotina.</p>
+          </details>
+        </div>
+      </section>
+    </div>
+
+    <nav class="sv-spy" aria-label="Nesta página" data-sv-spy>
+      <a href="#sobre-servir">Sobre</a>
+      <a href="#como-entrar">Como entrar</a>
+      <a href="#times">Times</a>
+      <a href="#perguntas">Perguntas</a>
+    </nav>
+  </div>
+</main>
+
+<!-- ================= RODAPÉ ================= -->
+<footer class="footer">
+  <div class="container footer__grid">
+    <div class="footer__brand">
+      <img src="../assets/img/logo-branco.png" alt="Chama Church" width="900" height="300" loading="lazy">
+      <p data-s="footer_text">A igreja da floresta: uma casa para os sem igreja e para os feridos pela religiosidade.</p>
+      <div class="socials">
+        <a href="https://www.instagram.com/chamachurch/" target="_blank" rel="noopener" aria-label="Instagram"><svg class="i i--sm"><use href="#i-instagram"/></svg></a>
+        <a href="https://www.youtube.com/@chamachurch" target="_blank" rel="noopener" aria-label="YouTube"><svg class="i i--sm"><use href="#i-youtube"/></svg></a>
+        <a href="https://www.facebook.com/ChamaChurch/" target="_blank" rel="noopener" aria-label="Facebook"><svg class="i i--sm"><use href="#i-facebook"/></svg></a>
+        <a href="https://wa.me/5592984045474" target="_blank" rel="noopener" aria-label="WhatsApp"><svg class="i i--sm"><use href="#i-whatsapp"/></svg></a>
+      </div>
+    </div>
+    <div>
+      <h4>Igreja</h4>
+      <ul>
+        <li><a href="../#sobre">Quem somos</a></li>
+        <li><a href="../#visite">Unidades e horários</a></li>
+        <li><a href="https://www.youtube.com/@chamachurch" target="_blank" rel="noopener">Mensagens</a></li>
+        <li><a href="../#conectar">Agenda</a></li>
+        <li><a href="../biblia/">Bíblia</a></li>
+        <li><a href="../membro/">Área do Membro</a></li>
+      </ul>
+    </div>
+    <div>
+      <h4>Envolva-se</h4>
+      <ul>
+        <li><a href="../#familia">GRs</a></li>
+        <li><a href="../#familia">Skyhouse</a></li>
+        <li><a href="servir/">Servir</a></li>
+        <li><a href="../#contribua">Contribua</a></li>
+      </ul>
+    </div>
+    <div>
+      <h4>Unidades</h4>
+      <ul data-footer-units>
+        <li><strong>Cidade Nova</strong><br>Av. Bispo Pedro Massa, Núcleo 5<br>Cidade Nova II</li>
+        <li><strong>Ponta Negra</strong><br>Av. Liberalina Loureiro, 457</li>
+        <li data-footer-phone><a href="https://wa.me/5592984045474" target="_blank" rel="noopener" data-phone>(92) 98404-5474</a></li>
+      </ul>
+    </div>
+  </div>
+  <div class="container footer__bottom">
+    <p>© <span data-year>2026</span> Chama Church · Manaus/AM. Todos os direitos reservados.</p>
+    <a href="../">Voltar ao topo</a>
+  </div>
+</footer>
+
+<script src="../js/config.js?v=20261125h" defer></script>
+<script src="../js/main.js?v=20261125h" defer></script>
+<script src="servir.js?v=20261125h" defer></script>
+</body>
+</html>

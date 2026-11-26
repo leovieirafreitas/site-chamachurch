@@ -291,3 +291,8 @@
 }
 
 .a-planed > [data-day-add] { justify-self: start; }
+
+/* perguntas frequentes (página Servir) */
+.a-row--faq { grid-template-columns: 1fr auto; align-items: start; padding: 12px; border-radius: 12px; background: #161616; border: 1px solid #262626; }
+.a-faq { display: grid; gap: 8px; }
+.a-faq textarea { min-height: 72px; }

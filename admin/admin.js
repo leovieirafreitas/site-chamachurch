@@ -142,6 +142,21 @@
         { k: 'active', label: 'Mostrar no site', type: 'toggle' },
       ],
     },
+    teams: {
+      label: 'Times de voluntários',
+      single: 'time',
+      hint: 'Times da página Servir (site/servir). A ordem aqui é a ordem no site. Cada time tem o botão “Quero servir neste time”, que abre o WhatsApp da igreja.',
+      folder: 'times',
+      title: (r) => r.name,
+      sub: (r) => r.tagline,
+      fields: [
+        { k: 'name', label: 'Nome do time', required: true, placeholder: 'Ex.: Recepção' },
+        { k: 'tagline', label: 'Frase sobre a foto', placeholder: 'Ex.: Receba cada pessoa como família' },
+        { k: 'description', label: 'Como esse time serve', type: 'textarea' },
+        { k: 'image_url', label: 'Foto', type: 'image', hint: 'Horizontal. Ideal: 1600 × 900.', frames: [{ l: 'No computador', r: 16 / 9 }, { l: 'No celular', r: 4 / 3 }] },
+        { k: 'active', label: 'Mostrar no site', type: 'toggle' },
+      ],
+    },
     units: {
       label: 'Unidades',
       single: 'unidade',
@@ -273,6 +288,24 @@
         { k: 'card_url', label: 'Link de pagamento com cartão', placeholder: 'https://… (Mercado Pago, PagSeguro, InfinitePay…)', hint: 'Enquanto estiver vazio, a opção “Cartão” aparece como “em breve” no site e na Área do Membro.' },
       ],
     },
+    servir: {
+      label: 'Página Servir',
+      hint: 'Página de voluntários (site/servir): topo, textos, fotos e perguntas frequentes. Os times ficam na aba “Times de voluntários”.',
+      fields: [
+        { k: 'servir_title', label: 'Título do topo', placeholder: 'Seja voluntário na Chama' },
+        { k: 'servir_subtitle', label: 'Frase do topo', placeholder: 'Encontre o seu propósito.' },
+        { k: 'servir_photo', label: 'Foto do topo', type: 'image', folder: 'servir', hint: 'Foto grande. Ideal: 2880 × 1120.', frames: [{ l: 'No computador', r: 1440 / 560 }, { l: 'No celular', r: 4 / 5 }] },
+        { k: 'servir_intro_title', label: 'Título da apresentação', placeholder: 'Use seus dons. Sirva na Chama.' },
+        { k: 'servir_intro', label: 'Texto da apresentação', type: 'textarea' },
+        { k: 'servir_foto1', label: 'Carrossel: foto 1', type: 'image', folder: 'servir', frames: [{ l: 'No computador', r: 16 / 9 }, { l: 'No celular', r: 4 / 3 }] },
+        { k: 'servir_legenda1', label: 'Carrossel: frase da foto 1', placeholder: 'Crie laços de verdade' },
+        { k: 'servir_foto2', label: 'Carrossel: foto 2', type: 'image', folder: 'servir', frames: [{ l: 'No computador', r: 16 / 9 }, { l: 'No celular', r: 4 / 3 }] },
+        { k: 'servir_legenda2', label: 'Carrossel: frase da foto 2', placeholder: 'Faça diferença na vida das pessoas' },
+        { k: 'servir_foto3', label: 'Carrossel: foto 3', type: 'image', folder: 'servir', frames: [{ l: 'No computador', r: 16 / 9 }, { l: 'No celular', r: 4 / 3 }] },
+        { k: 'servir_legenda3', label: 'Carrossel: frase da foto 3', placeholder: 'Receba bem quem chega' },
+        { k: 'servir_faq', label: 'Perguntas frequentes', type: 'faq' },
+      ],
+    },
     sobre: {
       label: 'Quem somos',
       hint: 'Seção “Quem somos”: história, fundadores e números.',
@@ -293,6 +326,8 @@
     { k: 'events', kind: 'collection' },
     { k: 'ministries', kind: 'collection' },
     { k: 'units', kind: 'collection' },
+    { k: 'teams', kind: 'collection' },
+    { k: 'servir', kind: 'settings' },
     { sep: true },
     { k: 'contribua', kind: 'settings' },
     { k: 'sobre', kind: 'settings' },
@@ -444,6 +479,15 @@
       <button type="button" class="a-icon a-icon--danger" data-row-remove aria-label="Remover">${icon('a-trash')}</button>
     </div>`;
 
+  const faqRow = (x = { q: '', a: '' }) => `
+    <div class="a-row a-row--faq" data-row>
+      <div class="a-faq">
+        <input class="a-input" type="text" data-q value="${esc(x.q)}" placeholder="Pergunta" aria-label="Pergunta">
+        <textarea class="a-input" data-a rows="3" placeholder="Resposta" aria-label="Resposta">${esc(x.a)}</textarea>
+      </div>
+      <button type="button" class="a-icon a-icon--danger" data-row-remove aria-label="Remover pergunta">${icon('a-trash')}</button>
+    </div>`;
+
   function fieldHTML(f, value, folder) {
     const hint = f.hint ? `<small class="a-hint">${esc(f.hint)}</small>` : '';
     const cls = `a-field${f.half ? ' a-field--half' : ''}`;
@@ -487,6 +531,10 @@
         const rows = (Array.isArray(value) ? value : []).map(statRow).join('');
         return `<div class="a-field" data-rows="${f.k}" data-kind="stats"><span>${esc(f.label)}</span><div class="a-rows">${rows}</div><button type="button" class="a-add" data-row-add>${icon('a-plus')}Adicionar número</button>${hint}</div>`;
       }
+      case 'faq': {
+        const rows = (Array.isArray(value) ? value : []).map(faqRow).join('');
+        return `<div class="a-field" data-rows="${f.k}" data-kind="faq"><span>${esc(f.label)}</span><div class="a-rows">${rows}</div><button type="button" class="a-add" data-row-add>${icon('a-plus')}Adicionar pergunta</button>${hint}</div>`;
+      }
       case 'email':
         return `<label class="${cls}"><span>${esc(f.label)}</span><input type="email" name="${f.k}" value="${esc(value)}" autocomplete="off" ${req} ${ph}>${hint}</label>`;
       case 'date':
@@ -518,6 +566,11 @@
           value: r.querySelector('[data-value]').value.trim(),
           label: r.querySelector('[data-label]').value.trim(),
         })).filter((s) => s.value || s.label);
+      } else if (f.type === 'faq') {
+        out[f.k] = [...form.querySelectorAll(`[data-rows="${f.k}"] [data-row]`)].map((r) => ({
+          q: r.querySelector('[data-q]').value.trim(),
+          a: r.querySelector('[data-a]').value.trim(),
+        })).filter((x) => x.q);
       } else if (f.type === 'money') {
         out[f.k] = inputToCents(el.value);
       } else if (f.type === 'date' || f.type === 'member') {
@@ -664,7 +717,7 @@
       const add = e.target.closest('[data-row-add]');
       if (add) {
         const box = add.closest('[data-rows]');
-        box.querySelector('.a-rows').insertAdjacentHTML('beforeend', box.dataset.kind === 'schedule' ? scheduleRow() : statRow());
+        box.querySelector('.a-rows').insertAdjacentHTML('beforeend', box.dataset.kind === 'schedule' ? scheduleRow() : box.dataset.kind === 'faq' ? faqRow() : statRow());
         form.dispatchEvent(new Event('input'));
         return;
       }
