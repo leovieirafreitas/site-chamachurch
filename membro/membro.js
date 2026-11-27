@@ -1,6 +1,7 @@
 /* =========================================================
    Área do Membro · Chama Church
-   Login com e-mail + código de acesso (tabela própria "members").
+   Login com e-mail + código enviado por e-mail (tabela própria "members").
+   Quem é novo completa o cadastro e espera a igreja aprovar.
    Tudo passa por funções protegidas no banco (member_*).
    ========================================================= */
 (() => {
@@ -62,58 +63,145 @@
   }
 
   /* =======================================================
-     LOGIN
+     LOGIN E CADASTRO
      ======================================================= */
-  // Etapa 1: e-mail e "Entrar". Etapa 2: código de 6 números, um em cada quadradinho.
+  // 1. E-mail e "Entrar": o banco manda um código de 6 números para o e-mail.
+  // 2. Código, um número em cada quadradinho. Membro aprovado entra.
+  // 3. E-mail novo: completa o cadastro (nome, WhatsApp, unidade) e espera a igreja aprovar.
   // Sempre começa pelo e-mail (já preenchido, se a pessoa entrou antes neste aparelho).
+  let resendAt = 0;      // quando o "Reenviar código" volta a funcionar (hora em ms)
+  let resendTick = null;
+  let SEND_FAILED = '';  // e-mail cujo último pedido de código não conseguiu sair (o banco conta esse pedido mesmo assim)
+  let SIGNUP = null;     // cadastro em andamento: { email, token }. Fica só na memória.
+  let UNITS = null;      // nomes das unidades, para o cadastro
+
+  const NO_NET = 'Sem conexão com o servidor. Verifique a internet e tente de novo.';
+  const CODE_SENT = 'Enviamos um código de 6 números para o seu e-mail. Se não chegar em 1 minuto, confira a caixa de spam.';
+  const CODE_RESENT = 'Enviamos um novo código para o seu e-mail. Se não chegar em 1 minuto, confira a caixa de spam.';
+  const CODE_WAIT = 'Já enviamos um código há pouco. Confira seu e-mail (e o spam).';
+  // "aguarde" logo depois de um envio que falhou: não dá para dizer que o código foi enviado
+  const CODE_UNSURE = 'Não conseguimos confirmar o envio do código. Se o e-mail chegar, digite o código aqui. Se não chegar, toque em “Reenviar código” quando liberar.';
+  const LOCKED = 'Muitas tentativas erradas. Espere 15 minutos e tente de novo.';
+  const REQUEST_ERR = {
+    email: 'Confira o e-mail: parece que está incompleto.',
+    muitos_pedidos: 'Muitos pedidos de código. Espere alguns minutos e tente de novo.',
+    bloqueado: LOCKED,
+    envio: 'Não conseguimos enviar o e-mail agora. Tente de novo em instantes.',
+    rede: NO_NET,
+  };
+  const LOGIN_ERR = {
+    invalido: 'Código incorreto. Confira e tente de novo.',
+    expirado: 'Esse código venceu. Toque em “Reenviar código” para receber outro.',
+    bloqueado: LOCKED,
+    muitas_tentativas: LOCKED,
+  };
+  const SIGNUP_ERR = {
+    nome: ['name', 'Digite o seu nome completo.'],
+    telefone: ['phone', 'Confira o WhatsApp: digite com o DDD, por exemplo (92) 99999-9999.'],
+    unidade: ['unit', 'Escolha uma unidade da lista.'],
+    rede: [null, NO_NET],
+  };
+
   function showLogin(note = '', kind = 'error', step = 'email') {
     showLoginStep(step, getSession()?.email || '', note, kind);
   }
 
   function showLoginStep(step, email, note = '', kind = 'error') {
+    if (step === 'code') showCodeStep(email, note, kind);
+    else if (step === 'pending') showPending(email);
+    else showEmailStep(email, note, kind);
+  }
+
+  const noteHTML = (note, kind = 'error') => (note ? `<p class="${kind === 'ok' ? 'a-ok' : 'a-error'}" role="alert">${esc(note)}</p>` : '');
+  const helpLink = (email, text) => {
     const wa = SETTINGS.whatsapp;
-    const lost = wa ? `<a href="${esc(waUrl(wa, `Olá! Preciso do meu código de acesso para a Área do Membro${email ? ` (${email})` : ''}.`))}" target="_blank" rel="noopener">Não tenho ou perdi meu código</a>` : '';
-    const msg = note ? `<p class="${kind === 'ok' ? 'a-ok' : 'a-error'}" role="alert">${esc(note)}</p>` : '';
-    const body = step === 'email' ? `
-        <p class="a-auth__sub">Entre com o e-mail que você cadastrou na igreja.</p>
-        <form novalidate data-step="email">
-          ${msg}
-          <label class="a-field"><span>E-mail</span><input type="email" name="email" autocomplete="email" inputmode="email" placeholder="seuemail@exemplo.com" required value="${esc(email)}"></label>
-          <button class="btn btn--white" type="submit">Entrar</button>
-        </form>
-        <div class="a-auth__links">${lost}<a href="../index.html">Voltar ao site</a></div>` : `
-        <p class="a-auth__sub">Digite o código de 6 números que a igreja te enviou.</p>
-        <div class="m-otp-email"><span>${esc(email)}</span><button type="button" class="a-linkbtn" data-change-email>Trocar e-mail</button></div>
-        <form novalidate data-step="code">
-          ${msg}
-          <div class="m-otp" role="group" aria-label="Código de acesso de 6 números">
-            ${Array.from({ length: 6 }, (_, i) => `<input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" size="1" ${i === 0 ? 'autocomplete="one-time-code"' : 'autocomplete="off"'} aria-label="Número ${i + 1} de 6" data-otp="${i}">`).join('')}
-          </div>
-          <button class="btn btn--white" type="submit">Confirmar</button>
-        </form>
-        <div class="a-auth__links">${lost}<a href="../index.html">Voltar ao site</a></div>`;
+    if (!wa) return '';
+    const msg = text || `Olá! Preciso de ajuda para entrar na Área do Membro${email ? ` (${email})` : ''}.`;
+    return `<a href="${esc(waUrl(wa, msg))}" target="_blank" rel="noopener">Precisa de ajuda? Fale com a igreja</a>`;
+  };
+  const linksHTML = (email, text) => `<div class="a-auth__links">${helpLink(email, text)}<a href="../index.html">Voltar ao site</a></div>`;
+
+  // cartão do login (logo, título e conteúdo da etapa)
+  function authCard(title, body) {
+    clearInterval(resendTick);
     app.innerHTML = `
       <div class="a-auth"><div class="a-auth__card">
         <a href="../index.html"><img class="a-auth__logo" src="${LOGO}" alt="Chama Church"></a>
-        <h1>Área do Membro</h1>
+        <h1 tabindex="-1">${esc(title)}</h1>
         ${body}
       </div></div>`;
-    const form = app.querySelector('form');
+  }
 
-    if (step === 'email') {
-      form.elements.email.focus();
-      if (form.elements.email.value) form.elements.email.select();
-      form.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const value = form.elements.email.value.trim().toLowerCase();
-        if (!form.reportValidity() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
-          showLoginStep('email', value, 'Confira o e-mail: parece que está incompleto.');
-          return;
-        }
-        showLoginStep('code', value);
-      });
-      return;
+  // pede o código por e-mail; nunca dá erro (sem internet devolve error: 'rede')
+  async function requestCode(email) {
+    let r;
+    try {
+      r = (await rpc('member_request_code', { p_email: email })) || { ok: false, error: 'envio' };
+    } catch {
+      return { ok: false, error: 'rede' };
     }
+    // o banco conta o pedido mesmo quando o e-mail não sai, então o "Reenviar" também espera 1 minuto
+    if (r.ok || r.error === 'envio') resendAt = Date.now() + 60000;
+    else if (r.error === 'aguarde') resendAt = Date.now() + Math.max(1, Number(r.wait) || 60) * 1000;
+    if (r.error === 'aguarde' && SEND_FAILED === email) r = { ...r, unsure: true };
+    if (r.ok) SEND_FAILED = '';
+    else if (r.error === 'envio') SEND_FAILED = email;
+    return r;
+  }
+  // aviso da etapa do código quando o banco pede para esperar
+  const waitNote = (r) => (r.unsure ? [CODE_UNSURE, 'error'] : [CODE_WAIT, 'ok']);
+
+  /* ---------- etapa 1: e-mail ---------- */
+  function showEmailStep(email, note = '', kind = 'error') {
+    authCard('Área do Membro', `
+      <p class="a-auth__sub">Entre ou faça seu cadastro com o seu e-mail.</p>
+      <form novalidate data-step="email">
+        ${noteHTML(note, kind)}
+        <label class="a-field"><span>E-mail</span><input type="email" name="email" autocomplete="email" inputmode="email" placeholder="seuemail@exemplo.com" required value="${esc(email)}"></label>
+        <button class="btn btn--white" type="submit">Entrar</button>
+      </form>
+      ${linksHTML(email)}`);
+    const form = app.querySelector('form');
+    const input = form.elements.email;
+    input.focus();
+    if (input.value) input.select();
+    let busy = false;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (busy) return;
+      const value = input.value.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+        showEmailStep(value, REQUEST_ERR.email);
+        return;
+      }
+      busy = true;
+      const btn = form.querySelector('[type="submit"]');
+      btn.disabled = true;
+      btn.textContent = 'Enviando código…';
+      input.readOnly = true;
+      const r = await requestCode(value);
+      if (r.ok) showCodeStep(value, CODE_SENT, 'ok');
+      else if (r.error === 'aguarde') showCodeStep(value, ...waitNote(r));
+      else showEmailStep(value, REQUEST_ERR[r.error] || REQUEST_ERR.envio);
+    });
+  }
+
+  /* ---------- etapa 2: código de 6 números ---------- */
+  function showCodeStep(email, note = '', kind = 'error', wrong = false) {
+    authCard('Área do Membro', `
+      <p class="a-auth__sub">Digite o código de 6 números que enviamos para:</p>
+      <div class="m-otp-email"><span>${esc(email)}</span><button type="button" class="a-linkbtn" data-change-email>Trocar e-mail</button></div>
+      <form novalidate data-step="code">
+        ${noteHTML(note, kind)}
+        <div class="m-otp" role="group" aria-label="Código de acesso de 6 números">
+          ${Array.from({ length: 6 }, (_, i) => `<input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" size="1" ${i === 0 ? 'autocomplete="one-time-code"' : 'autocomplete="off"'} aria-label="Número ${i + 1} de 6" data-otp="${i}">`).join('')}
+        </div>
+        <button class="btn btn--white" type="submit">Confirmar</button>
+        <button class="m-resend" type="button" data-resend></button>
+      </form>
+      ${linksHTML(email)}`);
+    const form = app.querySelector('form');
+    if (wrong) app.querySelector('.m-otp').classList.add('is-wrong');
 
     // ----- os 6 quadradinhos do código -----
     const boxes = [...app.querySelectorAll('[data-otp]')];
@@ -151,9 +239,33 @@
       });
     });
     boxes[0].focus();
-    app.querySelector('[data-change-email]').addEventListener('click', () => showLoginStep('email', email));
+    app.querySelector('[data-change-email]').addEventListener('click', () => showEmailStep(email));
 
     let busy = false;
+
+    // ----- "Reenviar código" com contagem regressiva -----
+    const resend = form.querySelector('[data-resend]');
+    const paintResend = () => {
+      if (!resend.isConnected) { clearInterval(resendTick); return; }
+      if (busy) return;
+      const left = Math.ceil((resendAt - Date.now()) / 1000);
+      resend.disabled = left > 0;
+      resend.textContent = left > 0 ? `Reenviar código em ${left} s` : 'Reenviar código';
+      if (left <= 0) clearInterval(resendTick);
+    };
+    paintResend();
+    resendTick = setInterval(paintResend, 1000);
+    resend.addEventListener('click', async () => {
+      if (busy || resend.disabled) return;
+      busy = true;
+      resend.disabled = true;
+      resend.textContent = 'Enviando código…';
+      const r = await requestCode(email);
+      if (r.ok) showCodeStep(email, CODE_RESENT, 'ok');
+      else if (r.error === 'aguarde') showCodeStep(email, ...waitNote(r));
+      else showCodeStep(email, REQUEST_ERR[r.error] || REQUEST_ERR.envio);
+    });
+
     async function submit() {
       if (busy) return;
       if (code().length !== 6) { boxes[code().length].focus(); return; }
@@ -161,27 +273,126 @@
       const btn = form.querySelector('[type="submit"]');
       btn.disabled = true;
       btn.textContent = 'Conferindo…';
+      resend.disabled = true;
       boxes.forEach((b) => { b.disabled = true; });
+      let r;
       try {
-        const r = await rpc('member_login', { p_email: email, p_code: code() });
-        if (!r.ok) {
-          const msgs = {
-            invalido: 'Código incorreto. Confira e tente de novo.',
-            bloqueado: 'Muitas tentativas erradas. Espere 15 minutos e tente de novo.',
-            muitas_tentativas: 'Muitas tentativas erradas. Espere 15 minutos e tente de novo.',
-          };
-          showLoginStep('code', email, msgs[r.error] || 'Não foi possível entrar.');
-          const card = app.querySelector('.m-otp');
-          card?.classList.add('is-wrong');
-          return;
-        }
+        r = await rpc('member_login', { p_email: email, p_code: code() });
+      } catch {
+        showCodeStep(email, NO_NET);
+        return;
+      }
+      if (r.ok) {
         setSession({ token: r.token, email });
         await loadDashboard();
-      } catch {
-        showLoginStep('code', email, 'Sem conexão com o servidor. Verifique a internet e tente de novo.');
+        return;
       }
+      if (r.error === 'cadastro') {
+        SIGNUP = { email, token: r.signup_token };
+        await showSignup();
+        return;
+      }
+      if (r.error === 'pendente') { setSession({ email }); showPending(email); return; }
+      if (r.error === 'inativo') { showEmailStep(email, 'Seu acesso à Área do Membro está desligado. Fale com a igreja.'); return; }
+      showCodeStep(email, LOGIN_ERR[r.error] || 'Não foi possível entrar. Tente de novo.', 'error', r.error !== 'expirado');
     }
     form.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
+  }
+
+  /* ---------- etapa 3: cadastro (e-mail novo) ---------- */
+  async function loadUnits() {
+    if (UNITS) return UNITS;
+    try {
+      const res = await fetch(`${API}/units?select=name&active=eq.true&order=position`, { headers });
+      if (!res.ok) throw new Error(`units: ${res.status}`);
+      const rows = await res.json();
+      UNITS = [...new Set((rows || []).map((u) => String(u.name || '').trim()).filter((n) => n && n !== 'Online'))];
+      return UNITS;
+    } catch {
+      return null;
+    }
+  }
+
+  const fmtPhone = (v) => {
+    const d = String(v || '').replace(/\D/g, '');
+    if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+    if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+    return String(v || '').trim();
+  };
+
+  async function showSignup() {
+    const s = SIGNUP;
+    if (!s) { showLogin(); return; }
+    const units = await loadUnits();
+    const unitOpts = units
+      ? `<option value="">Escolha a sua unidade</option>${units.map((u) => `<option value="${esc(u)}">${esc(u)}</option>`).join('')}<option value="Online">Online</option>`
+      : '<option value="">Prefiro não dizer</option><option value="Online">Online</option>';
+    authCard('Complete seu cadastro', `
+      <p class="a-auth__sub">É a sua primeira vez aqui. Depois de enviar, a igreja confere e libera o seu acesso.</p>
+      <div class="m-otp-email"><span>${esc(s.email)}</span><button type="button" class="a-linkbtn" data-change-email>Trocar e-mail</button></div>
+      <form novalidate data-step="signup">
+        <label class="a-field"><span>Nome completo</span><input type="text" name="name" autocomplete="name" autocapitalize="words" maxlength="120" required></label>
+        <label class="a-field"><span>WhatsApp</span><input type="text" name="phone" autocomplete="tel" inputmode="tel" placeholder="(92) 99999-9999" maxlength="20" required></label>
+        <label class="a-field"><span>Unidade</span><select name="unit">${unitOpts}</select></label>
+        <button class="btn btn--white" type="submit">Enviar cadastro</button>
+      </form>
+      ${linksHTML(s.email)}`);
+    const form = app.querySelector('form');
+    const f = form.elements;
+    const btn = form.querySelector('[type="submit"]');
+    f.name.focus();
+    app.querySelector('[data-change-email]').addEventListener('click', () => { SIGNUP = null; showEmailStep(s.email); });
+    f.phone.addEventListener('blur', () => { f.phone.value = fmtPhone(f.phone.value); });
+    form.addEventListener('input', (e) => e.target.removeAttribute?.('aria-invalid'));
+
+    const fail = (error) => {
+      const [field, text] = SIGNUP_ERR[error] || [null, 'Não foi possível enviar o cadastro. Tente de novo.'];
+      form.querySelector('.a-error')?.remove();
+      form.insertAdjacentHTML('afterbegin', noteHTML(text));
+      if (field) { f[field].setAttribute('aria-invalid', 'true'); f[field].focus(); }
+    };
+
+    let busy = false;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (busy) return;
+      const name = f.name.value.trim().replace(/\s+/g, ' ');
+      const phone = f.phone.value.replace(/\D/g, '');
+      if (name.length < 3 || !/\p{L}/u.test(name)) { fail('nome'); return; }
+      if (phone.length < 10 || phone.length > 13) { fail('telefone'); return; }
+      busy = true;
+      btn.disabled = true;
+      btn.textContent = 'Enviando cadastro…';
+      let r;
+      try {
+        r = await rpc('member_signup', { p_email: s.email, p_token: s.token, p_name: name, p_phone: phone, p_unit: f.unit.value });
+      } catch {
+        r = { ok: false, error: 'rede' };
+      }
+      if (r.ok || r.error === 'pendente') {
+        SIGNUP = null;
+        setSession({ email: s.email });
+        showPending(s.email);
+        return;
+      }
+      if (r.error === 'sessao') { SIGNUP = null; showEmailStep(s.email, 'O tempo para completar o cadastro acabou. Entre de novo com o seu e-mail.'); return; }
+      if (r.error === 'ja_cadastrado') { SIGNUP = null; showEmailStep(s.email, 'Este e-mail já tem cadastro. Entre de novo.'); return; }
+      busy = false;
+      btn.disabled = false;
+      btn.textContent = 'Enviar cadastro';
+      fail(r.error);
+    });
+  }
+
+  /* ---------- cadastro em análise ---------- */
+  function showPending(email) {
+    authCard('Cadastro em análise', `
+      <div class="m-pending">
+        <span class="m-pending__icon">${icon('m-clock')}</span>
+        <p>Recebemos o seu cadastro (<strong>${esc(email)}</strong>). A igreja vai conferir e liberar o seu acesso. Você vai receber um e-mail quando estiver tudo certo.</p>
+      </div>
+      ${linksHTML(email, `Olá! Fiz meu cadastro na Área do Membro (${email}) e estou esperando a liberação do acesso.`)}`);
+    app.querySelector('h1').focus();
   }
 
   /* =======================================================

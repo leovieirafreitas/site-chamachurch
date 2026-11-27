@@ -280,3 +280,23 @@ a.m-tile:hover { border-color: #3a3a3a; background: #181818; }
 .m-nav__subs a svg { width: 14px; height: 14px; margin-left: 2px; }
 .m-side__foot { padding-top: 10px; }
 .m-side__foot a, .m-side__foot button { min-height: 40px; }
+
+/* login: reenviar código, cadastro e cadastro em análise */
+.a-auth h1:focus { outline: none; }
+.m-resend {
+  justify-self: center; min-height: 40px; margin-top: -6px; padding: 0 12px; border-radius: 10px;
+  font-size: 14px; font-weight: 600; color: var(--soft); text-decoration: underline; text-underline-offset: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.m-resend:hover:not(:disabled) { color: #fff; }
+.m-resend:disabled { color: var(--muted); text-decoration: none; cursor: default; }
+.a-auth .a-field [aria-invalid="true"] { border-color: #a33a3a; }
+.m-pending { display: flex; align-items: flex-start; gap: 14px; margin-top: 18px; padding: 16px; border-radius: 12px; background: var(--bg); border: 1px solid #2e2e2e; }
+.m-pending__icon { width: 40px; height: 40px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); }
+.m-pending__icon svg { width: 22px; height: 22px; }
+.m-pending p { min-width: 0; font-size: 15px; line-height: 1.5; color: var(--soft); }
+.m-pending strong { color: #fff; font-weight: 600; overflow-wrap: anywhere; }
+@media (max-width: 400px) {
+  .a-auth__card { padding: 24px 20px; }
+  .a-auth__logo { margin-bottom: 22px; }
+}

@@ -78,6 +78,8 @@
 .a-item__text strong { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .a-item__text span { display: block; font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .a-item__text .a-badge, .a-badge { display: inline-block; margin-top: 6px; padding: 2px 8px; border-radius: 999px; background: #3a3a3a; font-size: 12px; font-weight: 600; color: #fff; }
+.a-badge + .a-badge { margin-left: 6px; }
+.a-item__text .a-badge--wait, .a-badge--wait { background: #3a2d0c; color: #fcd34d; }
 .a-item__actions { display: flex; align-items: center; gap: 4px; }
 .a-icon { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; color: var(--soft); transition: background-color .2s, color .2s; }
 .a-icon:hover:not(:disabled) { background: #262626; color: #fff; }
@@ -168,11 +170,6 @@
 .a-dialog--medium { width: min(720px, calc(100vw - 24px)); }
 .a-dialog--small { width: min(520px, calc(100vw - 24px)); }
 .a-dialog__body--single { grid-template-columns: 1fr; }
-
-/* código de acesso do membro */
-.a-code { display: grid; gap: 14px; padding: 24px; text-align: center; justify-items: center; }
-.a-code__value { font-size: 44px; font-weight: 700; letter-spacing: .12em; padding: 12px 24px; border-radius: 14px; background: var(--bg); border: 1px solid #2e2e2e; font-variant-numeric: tabular-nums; }
-.a-code .btn-row { justify-content: center; }
 
 /* miniatura com texto (membros, contribuições, leituras) */
 .a-thumb__text { padding: 4px 6px; font-size: 13px; font-weight: 600; color: #fff; text-align: center; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
@@ -296,3 +293,34 @@
 .a-row--faq { grid-template-columns: 1fr auto; align-items: start; padding: 12px; border-radius: 12px; background: #161616; border: 1px solid #262626; }
 .a-faq { display: grid; gap: 8px; }
 .a-faq textarea { min-height: 72px; }
+
+/* entrar com código: e-mail, 6 quadradinhos e reenviar */
+.a-auth { grid-template-columns: minmax(0, 1fr); }
+.a-auth__card { justify-self: center; min-width: 0; }
+.a-auth form > * { min-width: 0; }
+.a-otp-email { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -8px 0 20px; padding: 12px 14px; border-radius: 12px; background: var(--bg); border: 1px solid #2e2e2e; font-size: 15px; }
+.a-otp-email span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.a-otp-email .a-linkbtn { flex: none; font-size: 14px; }
+.a-otp { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: clamp(6px, 2.4vw, 10px); }
+.a-otp input {
+  width: 100%; aspect-ratio: 5 / 6; min-width: 0; padding: 0; border-radius: 12px;
+  background: var(--bg); border: 1.5px solid #333; color: #fff; text-align: center;
+  font: inherit; font-size: clamp(22px, 6vw, 28px); font-weight: 700; caret-color: #fff;
+  transition: border-color .15s, background-color .15s, box-shadow .15s;
+}
+.a-otp input:focus { outline: none; border-color: #fff; box-shadow: 0 0 0 3px rgba(255, 255, 255, .12); }
+.a-otp input.is-filled { border-color: #6a6a6a; background: #141414; }
+.a-otp input.is-filled:focus { border-color: #fff; }
+.a-otp input:disabled { opacity: .6; }
+.a-otp.is-wrong input { border-color: #7f2a2a; }
+.a-otp.is-wrong { animation: a-shake .4s ease; }
+@keyframes a-shake { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+@media (prefers-reduced-motion: reduce) { .a-otp.is-wrong { animation: none; } }
+.a-resend {
+  justify-self: center; min-height: 40px; margin-top: -6px; padding: 0 12px; border-radius: 10px;
+  font-size: 14px; font-weight: 600; color: var(--soft); text-decoration: underline; text-underline-offset: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.a-resend:hover:not(:disabled) { color: #fff; }
+.a-resend:disabled { color: var(--muted); text-decoration: none; cursor: default; }
+@media (max-width: 400px) { .a-auth__card { padding: 24px 20px; } }

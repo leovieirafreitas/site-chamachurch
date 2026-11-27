@@ -29,7 +29,6 @@
   };
   const icon = (id) => `<svg aria-hidden="true"><use href="#${id}"/></svg>`;
   const pad = (n) => String(n ?? 0).padStart(2, '0');
-  const adminUrl = () => location.href.split('#')[0].split('?')[0];
 
   function toast(text, isError = false) {
     toastEl.textContent = text;
@@ -41,10 +40,8 @@
 
   function errMsg(err) {
     const m = String(err?.message || err || '').toLowerCase();
-    if (m.includes('invalid login')) return 'E-mail ou senha incorretos.';
-    if (m.includes('email not confirmed')) return 'Confirme seu e-mail pelo link que enviamos e tente de novo.';
-    if (m.includes('already registered')) return 'Este e-mail já tem senha. Use “Entrar” ou “Esqueci a senha”.';
-    if (m.includes('password should') || m.includes('weak password')) return 'A senha precisa ter pelo menos 8 caracteres.';
+    if (m.includes('não é administrador') || m.includes('signups not allowed')) return 'Este e-mail não está na lista de administradores do site.';
+    if (m.includes('expired') || m.includes('invalid') || m.includes('otp')) return 'Código incorreto ou vencido. Confira ou peça um novo.';
     if (m.includes('rate limit') || m.includes('too many')) return 'Muitas tentativas. Espere alguns minutos e tente de novo.';
     if (m.includes('row-level security') || m.includes('permission denied') || m.includes('unauthorized')) return 'Seu usuário não tem permissão para isso.';
     if (m.includes('exceeded') || m.includes('too large') || m.includes('payload')) return 'Foto muito grande. O limite é 5 MB.';
@@ -87,7 +84,7 @@
   }
 
   const sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey);
-  const state = { session: null, settings: {}, rows: [], members: [], filterMember: '', tab: 'geral', recovering: /type=recovery/.test(location.hash) };
+  const state = { session: null, settings: {}, rows: [], members: [], filterMember: '', tab: 'geral' };
 
   /* =======================================================
      O QUE PODE SER EDITADO
@@ -180,20 +177,23 @@
     members: {
       label: 'Membros',
       single: 'membro',
-      hint: 'Quem acessa a Área do Membro. Depois de salvar, clique em “Código” para gerar o código de acesso e mandar pelo WhatsApp.',
+      hint: 'Quem acessa a Área do Membro. A pessoa entra com o e-mail: ao tocar em Entrar, recebe um código de 6 números. Quem se cadastra sozinho aparece aqui como “Aguardando aprovação” até você aprovar.',
       noImage: true,
       sortable: false,
+      showTotal: true,
+      orderFirst: ['status', false],   // "pendente" vem antes de "aprovado": quem espera aprovação fica no topo
       order: ['name', true],
       thumb: (r) => initials(r.name),
       title: (r) => r.name,
       sub: (r) => [r.email, r.unit].filter(Boolean).join(' · '),
-      extra: [{ act: 'code', label: 'Código' }],
+      extra: [{ act: 'approve', label: 'Aprovar', primary: true, show: (r) => r.status === 'pendente' }],
       deleteWarning: 'Isso apaga também as contribuições, as escalas e o histórico de leitura dessa pessoa.',
       fields: [
         { k: 'name', label: 'Nome completo', required: true },
         { k: 'email', label: 'E-mail (usado para entrar)', type: 'email', required: true, half: true },
         { k: 'phone', label: 'WhatsApp', half: true, placeholder: '(92) 90000-0000' },
-        { k: 'unit', label: 'Unidade', type: 'select', options: [{ v: '', l: '—' }, { v: 'Chama Cidade Nova', l: 'Chama Cidade Nova' }, { v: 'Chama Ponta Negra', l: 'Chama Ponta Negra' }, { v: 'Online', l: 'Online' }] },
+        { k: 'unit', label: 'Unidade', type: 'select', half: true, options: [{ v: '', l: '—' }, { v: 'Chama Cidade Nova', l: 'Chama Cidade Nova' }, { v: 'Chama Ponta Negra', l: 'Chama Ponta Negra' }, { v: 'Online', l: 'Online' }] },
+        { k: 'status', label: 'Situação do cadastro', type: 'select', half: true, options: [{ v: 'aprovado', l: 'Aprovado' }, { v: 'pendente', l: 'Aguardando aprovação' }] },
         { k: 'active', label: 'Acesso liberado', type: 'toggle' },
       ],
     },
@@ -338,7 +338,6 @@
     { k: 'planos', kind: 'plans', label: 'Planos de leitura' },
     { sep: true },
     { k: 'admins', kind: 'admins', label: 'Administradores' },
-    { k: 'senha', kind: 'password', label: 'Minha senha' },
   ];
   const tabLabel = (t) => t.label || COLLECTIONS[t.k]?.label || SETTINGS[t.k]?.label;
 
@@ -496,8 +495,12 @@
     switch (f.type) {
       case 'textarea':
         return `<label class="${cls}"><span>${esc(f.label)}</span><textarea name="${f.k}" ${req} ${ph}>${esc(value)}</textarea>${hint}</label>`;
-      case 'select':
-        return `<label class="${cls}"><span>${esc(f.label)}</span><select name="${f.k}">${f.options.map((o) => `<option value="${esc(o.v)}" ${String(value) === String(o.v) ? 'selected' : ''}>${esc(o.l)}</option>`).join('')}</select>${hint}</label>`;
+      case 'select': {
+        // valor salvo que não está na lista (ex.: unidade nova escolhida no cadastro): continua aparecendo, para não se perder ao salvar
+        const known = value == null || value === '' || f.options.some((o) => String(o.v) === String(value));
+        const opts = known ? f.options : [...f.options, { v: value, l: String(value) }];
+        return `<label class="${cls}"><span>${esc(f.label)}</span><select name="${f.k}">${opts.map((o) => `<option value="${esc(o.v)}" ${String(value) === String(o.v) ? 'selected' : ''}>${esc(o.l)}</option>`).join('')}</select>${hint}</label>`;
+      }
       case 'toggle':
         return `<div class="a-full"><label class="a-toggle"><input type="checkbox" name="${f.k}" ${value !== false ? 'checked' : ''}><span class="a-toggle__track"></span>${esc(f.label)}</label></div>`;
       case 'list':
@@ -774,85 +777,150 @@
   /* =======================================================
      LOGIN
      ======================================================= */
-  function showAuth(mode = 'login', note = '', noteKind = 'error') {
-    const copy = {
-      login: ['Entrar', 'Acesse o painel do site da Chama Church.'],
-      signup: ['Primeiro acesso', 'Use o e-mail cadastrado como administrador e crie a sua senha.'],
-      forgot: ['Esqueci a senha', 'Enviaremos um link para o seu e-mail para criar uma nova senha.'],
-      recover: ['Nova senha', 'Digite a sua nova senha.'],
-    }[mode];
-    const emailField = mode !== 'recover' ? `<label class="a-field"><span>E-mail</span><input type="email" name="email" autocomplete="email" required></label>` : '';
-    const passField = mode !== 'forgot' ? `<label class="a-field"><span>${mode === 'login' ? 'Senha' : 'Nova senha'}</span><input type="password" name="password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" minlength="${mode === 'login' ? 1 : 8}" required></label>` : '';
-    const confirmField = mode === 'signup' || mode === 'recover' ? `<label class="a-field"><span>Repita a senha</span><input type="password" name="password2" autocomplete="new-password" minlength="8" required></label>` : '';
-    const btnText = { login: 'Entrar', signup: 'Criar senha e entrar', forgot: 'Enviar link', recover: 'Salvar nova senha' }[mode];
-    const links = {
-      login: `<button type="button" data-mode="signup">Primeiro acesso</button><button type="button" data-mode="forgot">Esqueci a senha</button>`,
-      signup: `<button type="button" data-mode="login">Já tenho senha</button>`,
-      forgot: `<button type="button" data-mode="login">Voltar para entrar</button>`,
-      recover: '',
-    }[mode];
+  // Etapa 1: e-mail e "Entrar". Etapa 2: código de 6 números que chega por e-mail.
+  // Só e-mails da lista de administradores recebem código (o banco recusa os outros).
+  let resendAt = 0;
+  let resendTimer = null;
 
-    root.innerHTML = `
+  async function sendCode(email) {
+    const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
+    if (!error) { resendAt = Date.now() + 60000; return null; }
+    const secs = /after (\d+) seconds?/i.exec(error.message || '');
+    if (secs) { resendAt = Date.now() + Number(secs[1]) * 1000; return { wait: Number(secs[1]) }; }
+    return { msg: errMsg(error) };
+  }
+
+  function showAuth(step = 'email', email = '', note = '', noteKind = 'error') {
+    clearInterval(resendTimer);
+    const msg = note ? `<p class="${noteKind === 'ok' ? 'a-ok' : 'a-error'}" role="alert">${esc(note)}</p>` : '';
+    const card = (inner) => `
       <div class="a-auth"><div class="a-auth__card">
         <img class="a-auth__logo" src="${LOGO}" alt="Chama Church">
-        <h1>${copy[0]}</h1>
-        <p class="a-auth__sub">${copy[1]}</p>
-        <form novalidate>
-          ${note ? `<p class="${noteKind === 'ok' ? 'a-ok' : 'a-error'}" role="alert">${esc(note)}</p>` : ''}
-          ${emailField}${passField}${confirmField}
-          <button class="btn btn--white" type="submit">${btnText}</button>
-        </form>
-        ${links ? `<div class="a-auth__links">${links}</div>` : ''}
+        ${inner}
       </div></div>`;
 
-    root.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => showAuth(b.dataset.mode)));
-    const form = root.querySelector('form');
-    form.querySelector('input')?.focus();
+    if (step === 'email') {
+      root.innerHTML = card(`
+        <h1>Entrar</h1>
+        <p class="a-auth__sub">Acesse o painel do site da Chama Church. Digite o seu e-mail de administrador e enviamos um código.</p>
+        <form novalidate>
+          ${msg}
+          <label class="a-field"><span>E-mail</span><input type="email" name="email" autocomplete="email" inputmode="email" required value="${esc(email)}"></label>
+          <button class="btn btn--white" type="submit">Entrar</button>
+        </form>`);
+      const form = root.querySelector('form');
+      const input = form.elements.email;
+      input.focus();
+      if (input.value) input.select();
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const value = input.value.trim().toLowerCase();
+        if (!form.reportValidity() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+          showAuth('email', value, 'Confira o e-mail: parece que está incompleto.');
+          return;
+        }
+        const btn = form.querySelector('[type="submit"]');
+        btn.disabled = true;
+        btn.textContent = 'Enviando código…';
+        const r = await sendCode(value);
+        if (!r) showAuth('code', value, 'Enviamos um código de 6 números para o seu e-mail. Se não chegar em 1 minuto, confira a caixa de spam.', 'ok');
+        else if (r.wait) showAuth('code', value, 'Já enviamos um código há pouco. Confira o seu e-mail (e o spam).', 'ok');
+        else showAuth('email', value, r.msg);
+      });
+      return;
+    }
 
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!form.reportValidity()) return;
-      const email = form.elements.email?.value.trim().toLowerCase();
-      const password = form.elements.password?.value;
-      if (form.elements.password2 && form.elements.password2.value !== password) {
-        showAuth(mode, 'As duas senhas não são iguais.');
-        return;
-      }
+    // ----- etapa do código -----
+    root.innerHTML = card(`
+      <h1>Digite o código</h1>
+      <p class="a-auth__sub">Enviamos um código de 6 números para:</p>
+      <div class="a-otp-email"><span>${esc(email)}</span><button type="button" class="a-linkbtn" data-change-email>Trocar e-mail</button></div>
+      <form novalidate>
+        ${msg}
+        <div class="a-otp" role="group" aria-label="Código de 6 números">
+          ${Array.from({ length: 6 }, (_, i) => `<input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" size="1" ${i === 0 ? 'autocomplete="one-time-code"' : 'autocomplete="off"'} aria-label="Número ${i + 1} de 6" data-otp="${i}">`).join('')}
+        </div>
+        <button class="btn btn--white" type="submit">Confirmar</button>
+        <button class="a-resend" type="button" data-resend>Reenviar código</button>
+      </form>`);
+    const form = root.querySelector('form');
+    const boxes = [...root.querySelectorAll('[data-otp]')];
+    const code = () => boxes.map((x) => x.value).join('');
+    const paint = () => boxes.forEach((x) => x.classList.toggle('is-filled', !!x.value));
+    const fill = (digits, from = 0) => {
+      const d = String(digits).replace(/\D/g, '').slice(0, 6 - from).split('');
+      d.forEach((n, k) => { boxes[from + k].value = n; });
+      paint();
+      const next = boxes[Math.min(5, from + d.length)];
+      next.focus();
+      next.select();
+      if (code().length === 6) submit();
+    };
+    boxes.forEach((box, i) => {
+      box.addEventListener('focus', () => box.select());
+      box.addEventListener('input', () => {
+        let v = box.value.replace(/\D/g, '');
+        if (v.length > 6) v = v.slice(-6);            // número antigo + código inteiro (preenchimento do celular)
+        if (v.length > 1) { fill(v, v.length === 6 ? 0 : i); return; }
+        box.value = v;
+        paint();
+        if (v && i < 5) boxes[i + 1].focus();
+        if (code().length === 6) submit();
+      });
+      box.addEventListener('keydown', (e) => {
+        if (e.key === 'Backspace' && !box.value && i > 0) { e.preventDefault(); boxes[i - 1].value = ''; boxes[i - 1].focus(); paint(); }
+        else if (e.key === 'ArrowLeft' && i > 0) { e.preventDefault(); boxes[i - 1].focus(); }
+        else if (e.key === 'ArrowRight' && i < 5) { e.preventDefault(); boxes[i + 1].focus(); }
+      });
+      box.addEventListener('paste', (e) => {
+        const t = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+        if (!/\d/.test(t)) return;
+        e.preventDefault();
+        const d = t.replace(/\D/g, '');
+        fill(d, d.length >= 6 ? 0 : i);
+      });
+    });
+    boxes[0].focus();
+    root.querySelector('[data-change-email]').addEventListener('click', () => showAuth('email', email));
+
+    // reenviar com contagem regressiva (continua certa se a pessoa sair para abrir o e-mail)
+    const resend = form.querySelector('[data-resend]');
+    const tick = () => {
+      const left = Math.ceil((resendAt - Date.now()) / 1000);
+      resend.disabled = left > 0;
+      resend.textContent = left > 0 ? `Reenviar código em ${left} s` : 'Reenviar código';
+      if (left <= 0) clearInterval(resendTimer);
+    };
+    tick();
+    resendTimer = setInterval(tick, 1000);
+    resend.addEventListener('click', async () => {
+      resend.disabled = true;
+      resend.textContent = 'Enviando…';
+      const r = await sendCode(email);
+      if (!r) showAuth('code', email, 'Enviamos um novo código. Use sempre o último que chegou.', 'ok');
+      else if (r.wait) showAuth('code', email, `Espere ${r.wait} segundos para pedir outro código.`);
+      else showAuth('code', email, r.msg);
+    });
+
+    let busy = false;
+    async function submit() {
+      if (busy) return;
+      if (code().length !== 6) { boxes[code().length].focus(); return; }
+      busy = true;
       const btn = form.querySelector('[type="submit"]');
       btn.disabled = true;
-      btn.textContent = 'Aguarde…';
-      try {
-        if (mode === 'login') {
-          const { error } = await sb.auth.signInWithPassword({ email, password });
-          if (error) throw error;
-          await boot();
-        } else if (mode === 'signup') {
-          const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: adminUrl() } });
-          if (error) throw error;
-          if (!data.session) {
-            const r = await sb.auth.signInWithPassword({ email, password });
-            if (r.error) {
-              showAuth('login', 'Conta criada. Se recebeu um e-mail de confirmação, clique no link e depois entre aqui.', 'ok');
-              return;
-            }
-          }
-          await boot();
-        } else if (mode === 'forgot') {
-          const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: adminUrl() });
-          if (error) throw error;
-          showAuth('login', 'Se esse e-mail tiver acesso, você vai receber um link para criar a nova senha.', 'ok');
-        } else if (mode === 'recover') {
-          const { error } = await sb.auth.updateUser({ password });
-          if (error) throw error;
-          state.recovering = false;
-          history.replaceState(null, '', adminUrl());
-          toast('Senha alterada.');
-          await boot();
-        }
-      } catch (err) {
-        showAuth(mode, errMsg(err));
+      btn.textContent = 'Conferindo…';
+      boxes.forEach((x) => { x.disabled = true; });
+      const { error } = await sb.auth.verifyOtp({ email, token: code(), type: 'email' });
+      if (error) {
+        showAuth('code', email, errMsg(error));
+        root.querySelector('.a-otp')?.classList.add('is-wrong');
+        return;
       }
-    });
+      clearInterval(resendTimer);
+      await boot();
+    }
+    form.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
   }
 
   function showNoAccess(email) {
@@ -909,7 +977,6 @@
     const tab = TABS.find((t) => t.k === k);
     if (tab.kind === 'settings') showSettings(k);
     else if (tab.kind === 'collection') showCollection(k);
-    else if (tab.kind === 'password') showPassword();
     else if (tab.kind === 'plans') showPlans();
     else showAdmins();
   }
@@ -1198,39 +1265,6 @@
     });
   }
 
-  /* ---------- minha senha ---------- */
-  function showPassword() {
-    const main = mainEl();
-    main.innerHTML = `
-      ${headHTML('Minha senha', `Troque a senha de ${state.session?.user?.email || 'acesso'}.`)}
-      <form class="a-card a-form">
-        <label class="a-field a-field--half"><span>Nova senha</span><input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
-        <label class="a-field a-field--half"><span>Repita a nova senha</span><input type="password" name="password2" autocomplete="new-password" minlength="8" required></label>
-        <p class="a-hint a-full">Use pelo menos 8 caracteres, misturando letras e números.</p>
-        <div class="a-form__foot"><button class="btn btn--white" type="submit">Trocar senha</button></div>
-      </form>`;
-    const form = main.querySelector('form');
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!form.reportValidity()) return;
-      if (form.elements.password.value !== form.elements.password2.value) { toast('As duas senhas não são iguais.', true); return; }
-      const btn = form.querySelector('[type="submit"]');
-      btn.disabled = true;
-      btn.textContent = 'Salvando…';
-      try {
-        const { error } = await sb.auth.updateUser({ password: form.elements.password.value });
-        if (error) throw error;
-        form.reset();
-        toast('Senha alterada.');
-      } catch (err) {
-        toast(errMsg(err), true);
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Trocar senha';
-      }
-    });
-  }
-
   const mainEl = () => document.getElementById('a-main');
   const headHTML = (title, hint, action = '') => `<div class="a-head"><div><h1>${esc(title)}</h1>${hint ? `<p>${esc(hint)}</p>` : ''}</div>${action}</div>`;
 
@@ -1281,7 +1315,7 @@
     main.innerHTML = pageHTML(
       k,
       headHTML(C.label, C.hint, `<button class="btn btn--white" type="button" data-add>${icon('a-plus')}Adicionar ${esc(C.single)}</button>`),
-      `${C.filterByMember ? '<div class="a-filter" data-filter-box></div>' : ''}<div class="a-list" data-list><p class="a-loading">Carregando…</p></div>`,
+      `${C.filterByMember ? '<div class="a-filter" data-filter-box></div>' : C.showTotal ? '<div class="a-filter"><p class="a-filter__total" data-total></p></div>' : ''}<div class="a-list" data-list><p class="a-loading">Carregando…</p></div>`,
     );
     main.querySelector('[data-add]').addEventListener('click', () => editItem(k, null));
     if (C.needsMembers) {
@@ -1298,6 +1332,7 @@
     if (C.filterByMember && state.filterMember) q = q.eq('member_id', state.filterMember);
     if (C.sortable === false) {
       const [col, asc] = C.order || ['created_at', false];
+      if (C.orderFirst) q = q.order(C.orderFirst[0], { ascending: C.orderFirst[1] });
       q = q.order(col, { ascending: asc }).order('created_at', { ascending: false }).limit(1000);
     } else {
       q = q.order('position', { ascending: true }).order('updated_at', { ascending: true });
@@ -1329,9 +1364,12 @@
     const rows = state.rows;
     const totalEl = mainEl().querySelector('[data-total]');
     if (totalEl) {
+      const waiting = k === 'members' ? rows.filter((r) => r.status === 'pendente').length : 0;
       totalEl.textContent = k === 'contributions'
         ? `${rows.length} ${rows.length === 1 ? 'contribuição' : 'contribuições'} · Total ${money(rows.reduce((t, r) => t + (r.amount_cents || 0), 0))}`
-        : `${rows.length} ${rows.length === 1 ? 'item' : 'itens'}`;
+        : k === 'members'
+          ? `${rows.length} ${rows.length === 1 ? 'membro' : 'membros'}${waiting ? ` · ${waiting} aguardando aprovação` : ''}`
+          : `${rows.length} ${rows.length === 1 ? 'item' : 'itens'}`;
     }
     if (!rows.length) {
       list.innerHTML = `<div class="a-empty">Nada aqui ainda. Clique em “Adicionar ${esc(C.single)}”.</div>`;
@@ -1341,6 +1379,7 @@
     const offLabel = k === 'members' ? 'Acesso bloqueado' : k === 'serving' ? 'Inativo' : 'Oculto no site';
     list.innerHTML = rows.map((r, i) => {
       const off = r.active === false;
+      const waiting = k === 'members' && r.status === 'pendente';
       const thumb = C.thumb
         ? `<span class="a-thumb__text">${esc(C.thumb(r))}</span>`
         : C.noImage ? esc((r.times || []).join(' · ') || '—')
@@ -1351,13 +1390,14 @@
         <div class="a-item__text">
           <strong>${esc(C.title(r) || '(sem título)')}</strong>
           ${C.sub(r) ? `<span>${esc(C.sub(r))}</span>` : ''}
+          ${waiting ? '<span class="a-badge a-badge--wait">Aguardando aprovação</span>' : ''}
           ${off ? `<span class="a-badge">${offLabel}</span>` : ''}
         </div>
         <div class="a-item__actions">
           ${sortable ? `
           <button class="a-icon" type="button" data-act="up" data-i="${i}" aria-label="Subir" ${i === 0 ? 'disabled' : ''}>${icon('a-up')}</button>
           <button class="a-icon" type="button" data-act="down" data-i="${i}" aria-label="Descer" ${i === rows.length - 1 ? 'disabled' : ''}>${icon('a-down')}</button>` : ''}
-          ${(C.extra || []).map((x) => `<button class="btn btn--gray btn--sm" type="button" data-act="${x.act}" data-i="${i}">${esc(x.label)}</button>`).join('')}
+          ${(C.extra || []).filter((x) => !x.show || x.show(r)).map((x) => `<button class="btn ${x.primary ? 'btn--white' : 'btn--gray'} btn--sm" type="button" data-act="${x.act}" data-i="${i}">${esc(x.label)}</button>`).join('')}
           <button class="btn btn--gray btn--sm" type="button" data-act="edit" data-i="${i}">Editar</button>
           <button class="a-icon a-icon--danger" type="button" data-act="del" data-i="${i}" aria-label="Excluir">${icon('a-trash')}</button>
         </div>
@@ -1369,42 +1409,26 @@
       const act = b.dataset.act;
       if (act === 'edit') editItem(k, rows[i]);
       else if (act === 'del') deleteItem(k, rows[i]);
-      else if (act === 'code') showMemberCode(rows[i]);
+      else if (act === 'approve') approveMember(k, rows[i], b);
       else moveItem(k, i, act === 'up' ? -1 : 1);
     }));
   }
 
-  /* ---------- código de acesso do membro ---------- */
-  async function showMemberCode(row, isNew = false) {
-    if (!isNew && !confirm(`Gerar um novo código de acesso para ${row.name}?\n\nSe a pessoa já tinha um código, o antigo deixa de funcionar.`)) return;
-    const { data: code, error } = await sb.rpc('admin_member_code', { p_member: row.id });
-    if (error) { toast(errMsg(error), true); return; }
-    const url = new URL('../membro/', location.href).href;
-    const first = String(row.name || '').split(' ')[0];
-    const msg = `Olá, ${first}! Este é o seu acesso à Área do Membro da Chama Church:\n\nE-mail: ${row.email}\nCódigo de acesso: ${code}\n\nEntre em: ${url}`;
-    const phone = normalizePhone(row.phone);
-    const wa = `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
-    dialog.className = 'a-dialog a-dialog--small';
-    dialog.innerHTML = `
-      <div class="a-dialog__head">
-        <h2 id="editor-title">${isNew ? 'Membro salvo' : 'Código de acesso'}</h2>
-        <button class="a-icon" type="button" data-close aria-label="Fechar">${icon('a-close')}</button>
-      </div>
-      <div class="a-code">
-        <p>Código de acesso de <strong>${esc(row.name)}</strong></p>
-        <p class="a-code__value">${esc(String(code).replace(/(\d{3})(\d{3})/, '$1 $2'))}</p>
-        <p class="a-hint">Envie agora: por segurança, este código não aparece de novo. Se a pessoa perder, clique em “Código” para gerar outro.</p>
-        <div class="btn-row">
-          <a class="btn btn--white" href="${esc(wa)}" target="_blank" rel="noopener">Enviar pelo WhatsApp</a>
-          <button class="btn btn--gray" type="button" data-copy-msg>Copiar mensagem</button>
-        </div>
-        ${phone ? '' : '<p class="a-hint">Este membro não tem WhatsApp cadastrado: o WhatsApp vai abrir para você escolher o contato.</p>'}
-      </div>`;
-    dialog.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => dialog.close()));
-    dialog.querySelector('[data-copy-msg]').addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText(msg); toast('Mensagem copiada.'); } catch { toast('Não foi possível copiar.', true); }
-    });
-    if (!dialog.open) dialog.showModal();
+  /* ---------- aprovar cadastro feito pela própria pessoa ---------- */
+  // ao mudar de "pendente" para "aprovado", o banco manda um e-mail avisando a pessoa
+  async function approveMember(k, row, btn) {
+    if (!confirm(`Aprovar o cadastro de ${row.name}? A pessoa recebe um e-mail avisando que o acesso foi liberado.`)) return;
+    btn.disabled = true;
+    btn.textContent = 'Aprovando…';
+    const { error } = await sb.from('members').update({ status: 'aprovado' }).eq('id', row.id);
+    if (error) {
+      toast(errMsg(error), true);
+      btn.disabled = false;
+      btn.textContent = 'Aprovar';
+      return;
+    }
+    toast('Cadastro aprovado. A pessoa recebe um e-mail avisando.');
+    await loadRows(k);
   }
 
   async function moveItem(k, i, dir) {
@@ -1489,13 +1513,10 @@
         }
         if (res.error) throw res.error;
         showCollection(k);
-        if (k === 'members' && isNew && res.data) {
-          // membro novo: já gera o código de acesso para enviar
-          await showMemberCode(res.data, true);
-          return;
-        }
         dialog.close();
-        toast(k in WHERE ? 'Salvo! Já está no site.' : 'Salvo!');
+        if (k === 'members' && isNew && vals.status !== 'pendente') toast('Membro salvo. A pessoa já pode entrar na Área do Membro com este e-mail.');
+        else if (k === 'members' && row?.status === 'pendente' && vals.status === 'aprovado') toast('Cadastro aprovado. A pessoa recebe um e-mail avisando.');
+        else toast(k in WHERE ? 'Salvo! Já está no site.' : 'Salvo!');
       } catch (err) {
         toast(errMsg(err), true);
       } finally {
@@ -1517,7 +1538,7 @@
       <form class="a-card a-form" data-add-admin>
         <label class="a-field a-field--half"><span>E-mail da pessoa</span><input type="email" name="email" placeholder="nome@exemplo.com" required></label>
         <div class="a-field a-field--half" style="align-content:end"><button class="btn btn--white" type="submit" style="height:44px">${icon('a-plus')}Adicionar administrador</button></div>
-        <p class="a-hint a-full">Depois de adicionar, a pessoa abre este painel, clica em “Primeiro acesso” e cria a própria senha com esse e-mail.</p>
+        <p class="a-hint a-full">Depois de adicionar, a pessoa abre este painel, digita esse e-mail e entra com o código de 6 números que chega por e-mail.</p>
       </form>
       <div class="a-list" data-list style="margin-top:20px"><p class="a-loading">Carregando…</p></div>`;
 
@@ -1553,9 +1574,8 @@
      INÍCIO
      ======================================================= */
   async function boot() {
-    if (state.recovering) { showAuth('recover'); return; }
     const { data: { session } } = await sb.auth.getSession();
-    if (!session) { showAuth('login'); return; }
+    if (!session) { showAuth('email'); return; }
     state.session = session;
     const { data: isAdmin, error } = await sb.rpc('is_admin');
     if (error || !isAdmin) { showNoAccess(session.user.email); return; }
@@ -1568,12 +1588,9 @@
   }
 
   sb.auth.onAuthStateChange((event, session) => {
-    if (event === 'PASSWORD_RECOVERY') {
-      state.recovering = true;
-      showAuth('recover');
-    } else if (event === 'SIGNED_OUT') {
+    if (event === 'SIGNED_OUT') {
       state.session = null;
-      showAuth('login');
+      showAuth('email');
     } else if (event === 'TOKEN_REFRESHED' && session) {
       state.session = session;
     }

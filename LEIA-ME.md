@@ -88,8 +88,9 @@ Banco: `supabase/servir.sql` (times) e `supabase/servir-textos.sql` (textos inic
 
 Endereço: **`/membro`** (ex.: `seudominio.com.br/membro`). No site, é o botão redondo no canto superior direito.
 
-O membro entra com **e-mail + código de acesso de 6 números**. A área tem um **menu lateral** (no celular, abre
-pelo botão ☰ no topo), e cada item é uma página:
+O membro entra com o **e-mail** e um **código de 6 números que chega por e-mail** (quem é novo faz o cadastro
+ali mesmo e espera a igreja aprovar; veja "Entrada e cadastro pelo e-mail" abaixo). A área tem um **menu
+lateral** (no celular, abre pelo botão ☰ no topo), e cada item é uma página:
 
 - **Início**: resumo de tudo: o plano de leitura em andamento (com "Continuar"), o total contribuído no ano,
   onde serve, quantas marcações e anotações tem na Bíblia, atalho para contribuir e a escala (em breve).
@@ -109,15 +110,36 @@ pelo botão ☰ no topo), e cada item é uma página:
 
 Cada página tem endereço próprio (ex.: `/membro/#planos`, `/membro/#voluntario`).
 
+**Entrada e cadastro pelo e-mail:**
+1. A pessoa digita o e-mail e toca em **Entrar**. O banco manda um código de 6 números para esse e-mail (pelo
+   **Resend**, remetente `nao-responda@chamachurch.com.br`). O código vale 10 minutos e só serve uma vez. Se não
+   chegar, o botão **Reenviar código** libera depois de 1 minuto (com contagem na tela).
+2. **Membro aprovado:** digita o código e entra.
+3. **E-mail novo:** depois do código, aparece **Complete seu cadastro** (nome completo, WhatsApp e unidade). O
+   cadastro fica **aguardando aprovação** e os administradores recebem um e-mail avisando.
+4. Em Admin → Membros, o cadastro aparece no topo com o selo **Aguardando aprovação** e o botão **Aprovar**. Ao
+   aprovar, a pessoa recebe um e-mail dizendo que o acesso foi liberado.
+- Enquanto não é aprovado, quem tenta entrar vê **Cadastro em análise**. Se o admin desligar "Acesso liberado",
+  a pessoa vê o aviso de que o acesso está desligado.
+- Em todas as telas há o link **Precisa de ajuda? Fale com a igreja** (WhatsApp de Admin → Geral).
+
 **Como funciona o acesso** (do mesmo jeito que o ClaudPlan): o membro fica numa tabela própria do banco
-(`members`), não no login do Supabase. O código de 6 números é guardado criptografado. Depois de 5 erros a conta
-trava por 15 minutos, e cada rede tem limite de 20 erros a cada 15 minutos. A sessão dura 30 dias. Ninguém lê essas
-tabelas direto: tudo passa por funções protegidas no banco (`member_login`, `member_dashboard`,
+(`members`), não no login do Supabase. O código é guardado só criptografado (ninguém consegue ler o código no
+banco). Depois de 5 erros o e-mail trava por 15 minutos, e cada rede tem limite de 20 erros a cada 15 minutos.
+Pedidos de código também têm limite: 1 por minuto e 5 por hora por e-mail, 40 por hora por rede e 100 por hora no
+total (protege a cota do Resend). A sessão dura 30 dias. Ninguém lê essas tabelas direto: tudo passa por funções
+protegidas no banco (`member_request_code`, `member_login`, `member_signup`, `member_dashboard`,
 `member_set_reading`, `member_logout`).
 
+**Chave do Resend:** fica no **cofre do Supabase** (Vault), com o nome `resend_api_key`, e nunca no código do
+site. Como guardar e como trocar está no topo de `supabase/membros-email.sql`. O domínio `chamachurch.com.br`
+precisa estar verificado no Resend para o remetente funcionar.
+
 **No admin:**
-- **Membros**: cadastrar a pessoa. Ao salvar, o código aparece na hora com o botão "Enviar pelo WhatsApp".
-  Para gerar outro código (se a pessoa perder), use o botão "Código"; o antigo deixa de valer.
+- **Membros**: quem se cadastrou sozinho aparece no topo, com o selo "Aguardando aprovação" e o botão
+  **Aprovar** (o total no topo da lista mostra quantos estão esperando). Também dá para cadastrar a pessoa direto
+  pelo admin: ela já nasce aprovada e entra com o e-mail, recebendo o código por e-mail. A situação do cadastro
+  ("Aprovado" ou "Aguardando aprovação") também muda em Editar. O admin não gera mais código.
 - **Contribuições**: lançar dízimos e ofertas (filtro por membro e total)
 - **Servindo**: em que time cada membro serve
 - **Planos de leitura**: cada plano é um bloco (ex.: "7 dias de jejum") com nome, texto de apresentação,
@@ -126,12 +148,18 @@ tabelas direto: tudo passa por funções protegidas no banco (`member_login`, `m
   hora. Dá para mudar a ordem dos dias e deixar o plano como rascunho (desligando "Publicado").
 
 **Membro de demonstração** (para testar; pode apagar em Admin → Membros):
-`demo@chamachurch.com.br`. Para entrar com ele, gere um código em Admin → Membros → "Código"
-(códigos de acesso não ficam escritos aqui, porque este arquivo vai para o GitHub).
+`demo@chamachurch.com.br`. Como o código agora chega por e-mail, só entra com ele quem lê essa caixa de entrada.
+Para testar, o mais simples é entrar em `/membro` com um e-mail seu, fazer o cadastro e aprovar em Admin → Membros
+(códigos de acesso nunca ficam escritos aqui, porque este arquivo vai para o GitHub).
 
-Banco: `supabase/membros.sql` (estrutura e segurança), `supabase/membros-exemplo.sql` (membro demo) e
-`supabase/planos.sql` (planos de leitura em dias; já aplicado). O plano antigo "Evangelho de João em 21 dias"
+Banco: `supabase/membros.sql` (estrutura e segurança), `supabase/membros-email.sql` (entrada e cadastro pelo
+e-mail, aprovação e envio pelo Resend; rode depois de `membros.sql`), `supabase/membros-exemplo.sql` (membro
+demo) e `supabase/planos.sql` (planos de leitura em dias; já aplicado). O plano antigo "Evangelho de João em 21 dias"
 (lista por data) virou um plano de 21 dias, com o que os membros já tinham marcado.
+
+**Atenção:** `membros.sql` ainda tem a entrada antiga (código gerado no admin). Se rodar `membros.sql` de novo (por
+exemplo, para acertar uma permissão), rode `membros-email.sql` logo em seguida. Senão a entrada volta para o jeito
+antigo sem dar erro: todo código que chega por e-mail passa a dar "Código incorreto" e ninguém consegue entrar.
 
 **Próximo passo combinado:** contribuição automática (PIX/cartão por um serviço de pagamento, preenchendo o
 histórico sozinho).

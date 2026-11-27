@@ -5,6 +5,11 @@
 -- Toda a parte sensível roda dentro do banco, em funções protegidas.
 -- Ninguém de fora lê essas tabelas direto: só pelas funções.
 -- Rode depois do schema.sql.
+--
+-- ATENÇÃO (27/11/2026): este arquivo é a versão original, com o código gerado pelo admin.
+-- Depois dele rode SEMPRE supabase/membros-email.sql, que troca member_login e member_from_token
+-- pelo código por e-mail e remove admin_member_code. Não rode este arquivo sozinho num banco
+-- que já usa o código por e-mail: ele voltaria o login antigo.
 -- =========================================================
 
 -- ---------- tabelas ----------
