@@ -230,7 +230,6 @@
       { k: 'voluntario', label: 'Área do voluntário' },
       { k: 'escala', label: 'Minha escala', soon: true },
     ] },
-    { k: 'dados', label: 'Meus dados', icon: 'm-user' },
   ];
   // submenu aberto (só um por vez); começa aberto o que tem a página atual
   let openGroup = null;
@@ -298,7 +297,8 @@
           </div>
           <nav class="m-nav" data-nav></nav>
           <div class="m-nav m-side__foot">
-            <a href="../index.html">${icon('m-back')}<span>Voltar ao site</span></a>
+            <a href="#dados" data-foot-dados>${icon('m-user')}<span>Meus dados</span></a>
+            <a href="../index.html">${icon('m-site')}<span>Ir para o site</span></a>
             <button type="button" data-logout>${icon('m-out')}<span>Sair</span></button>
           </div>
         </aside>
@@ -308,6 +308,7 @@
     app.querySelector('[data-logout]').addEventListener('click', logout);
     app.querySelectorAll('[data-menu-open]').forEach((b) => b.addEventListener('click', () => setMenu(true)));
     app.querySelectorAll('[data-menu-close]').forEach((b) => b.addEventListener('click', () => setMenu(false)));
+    app.querySelector('[data-foot-dados]').addEventListener('click', () => setMenu(false));
     PLANS = null;
     showPage();
   }
@@ -327,6 +328,8 @@
     if (groupOf(k)) openGroup = groupOf(k);
     app.querySelector('[data-nav]').innerHTML = menuHTML(k);
     bindMenu();
+    const dados = app.querySelector('[data-foot-dados]');
+    if (k === 'dados') dados.setAttribute('aria-current', 'page'); else dados.removeAttribute('aria-current');
     const main = mainEl();
     main.innerHTML = P.title ? `<header class="m-page__head"><h1>${esc(P.title)}</h1>${P.sub ? `<p>${esc(P.sub)}</p>` : ''}</header>` : '';
     main.dataset.page = k;
