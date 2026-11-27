@@ -1,0 +1,8 @@
+.git
+.gitignore
+.dockerignore
+.DS_Store
+__pycache__
+.tempos-trabalho
+*.pyc
+*.pdf
