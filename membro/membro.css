@@ -249,3 +249,11 @@ a.m-tile:hover { border-color: #3a3a3a; background: #181818; }
 .m-otp.is-wrong { animation: m-shake .4s ease; }
 @keyframes m-shake { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
 @media (prefers-reduced-motion: reduce) { .m-otp.is-wrong { animation: none; } }
+
+/* "Voltar ao site" e "Sair" ficam no pé do menu lateral */
+.m-side__foot { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line-soft); }
+.m-side__foot button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 42px; padding: 0 12px; border-radius: 10px; font: inherit; font-size: 15px; color: var(--soft); text-align: left; transition: background-color .2s, color .2s; }
+.m-side__foot button svg { width: 20px; height: 20px; flex: none; color: var(--muted); transition: color .2s; }
+.m-side__foot button:hover { background: #2a1515; color: #fecaca; }
+.m-side__foot button:hover svg { color: #fecaca; }
+.m-nav__sep + a { margin-bottom: 4px; }

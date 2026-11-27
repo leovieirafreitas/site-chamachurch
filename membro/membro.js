@@ -64,11 +64,10 @@
   /* =======================================================
      LOGIN
      ======================================================= */
-  // Etapa 1: e-mail. Etapa 2: código de 6 números, um em cada quadradinho.
-  // Se a sessão terminou, já abre na etapa do código com o e-mail de antes.
-  function showLogin(note = '', kind = 'error', step = null) {
-    const prevEmail = getSession()?.email || '';
-    showLoginStep(step || (prevEmail ? 'code' : 'email'), prevEmail, note, kind);
+  // Etapa 1: e-mail e "Entrar". Etapa 2: código de 6 números, um em cada quadradinho.
+  // Sempre começa pelo e-mail (já preenchido, se a pessoa entrou antes neste aparelho).
+  function showLogin(note = '', kind = 'error', step = 'email') {
+    showLoginStep(step, getSession()?.email || '', note, kind);
   }
 
   function showLoginStep(step, email, note = '', kind = 'error') {
@@ -80,7 +79,7 @@
         <form novalidate data-step="email">
           ${msg}
           <label class="a-field"><span>E-mail</span><input type="email" name="email" autocomplete="email" inputmode="email" placeholder="seuemail@exemplo.com" required value="${esc(email)}"></label>
-          <button class="btn btn--white" type="submit">Continuar</button>
+          <button class="btn btn--white" type="submit">Entrar</button>
         </form>
         <div class="a-auth__links">${lost}<a href="../index.html">Voltar ao site</a></div>` : `
         <p class="a-auth__sub">Digite o código de 6 números que a igreja te enviou.</p>
@@ -90,7 +89,7 @@
           <div class="m-otp" role="group" aria-label="Código de acesso de 6 números">
             ${Array.from({ length: 6 }, (_, i) => `<input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" size="1" ${i === 0 ? 'autocomplete="one-time-code"' : 'autocomplete="off"'} aria-label="Número ${i + 1} de 6" data-otp="${i}">`).join('')}
           </div>
-          <button class="btn btn--white" type="submit">Entrar</button>
+          <button class="btn btn--white" type="submit">Confirmar</button>
         </form>
         <div class="a-auth__links">${lost}<a href="../index.html">Voltar ao site</a></div>`;
     app.innerHTML = `
@@ -103,6 +102,7 @@
 
     if (step === 'email') {
       form.elements.email.focus();
+      if (form.elements.email.value) form.elements.email.select();
       form.addEventListener('submit', (e) => {
         e.preventDefault();
         const value = form.elements.email.value.trim().toLowerCase();
@@ -160,7 +160,7 @@
       busy = true;
       const btn = form.querySelector('[type="submit"]');
       btn.disabled = true;
-      btn.textContent = 'Entrando…';
+      btn.textContent = 'Conferindo…';
       boxes.forEach((b) => { b.disabled = true; });
       try {
         const r = await rpc('member_login', { p_email: email, p_code: code() });
@@ -269,10 +269,6 @@
         <button class="m-menubtn" type="button" data-menu-open aria-label="Abrir o menu" aria-controls="m-side" aria-expanded="false">${icon('m-menu')}</button>
         <a href="../index.html"><img class="a-top__logo" src="${LOGO}" alt="Chama Church"></a>
         <span class="a-top__tag">Área do membro</span>
-        <div class="a-top__right">
-          <a class="btn btn--gray m-backbtn" href="../index.html">${icon('m-back')}Voltar ao site</a>
-          <button class="btn btn--gray" type="button" data-logout>${icon('m-out')}Sair</button>
-        </div>
       </header>
       <div class="m-layout">
         <aside class="m-side" id="m-side" aria-label="Menu da Área do Membro">
@@ -281,6 +277,10 @@
             <button class="m-menuclose" type="button" data-menu-close aria-label="Fechar o menu">${icon('m-close')}</button>
           </div>
           <nav class="m-nav" data-nav></nav>
+          <div class="m-nav m-side__foot">
+            <a href="../index.html">${icon('m-back')}<span>Voltar ao site</span></a>
+            <button type="button" data-logout>${icon('m-out')}<span>Sair</span></button>
+          </div>
         </aside>
         <div class="m-backdrop" data-menu-close hidden></div>
         <main class="m-main" data-main></main>
