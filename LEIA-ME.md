@@ -88,13 +88,26 @@ Banco: `supabase/servir.sql` (times) e `supabase/servir-textos.sql` (textos inic
 
 Endereço: **`/membro`** (ex.: `seudominio.com.br/membro`). No site, é o botão redondo no canto superior direito.
 
-O membro entra com **e-mail + código de acesso de 6 números** e vê:
+O membro entra com **e-mail + código de acesso de 6 números**. A área tem um **menu lateral** (no celular, abre
+pelo botão ☰ no topo), e cada item é uma página:
 
-- **Contribuir**: PIX (chave, banco, favorecido) e cartão (link de pagamento configurado em Admin → Contribuição; vazio = "em breve")
-- **Minhas contribuições**: total do ano e histórico (lançado pela tesouraria no admin)
-- **Planos de leitura**: os planos dele (com progresso e "Continuar") e os outros planos da igreja, com
-  "Ver plano" e "Começar". O plano em si é feito na Bíblia do site.
-- **Onde eu sirvo** e **Meus dados**
+- **Início**: resumo de tudo: o plano de leitura em andamento (com "Continuar"), o total contribuído no ano,
+  onde serve, quantas marcações e anotações tem na Bíblia, atalho para contribuir e a escala (em breve).
+- **Contribuir**: PIX (chave, banco, favorecido) e cartão (link de pagamento configurado em Admin → Contribuição;
+  vazio = "em breve").
+- **Minhas contribuições**: total do ano e histórico (lançado pela tesouraria no admin).
+- **Bíblia**
+  - **Planos de leitura**: os planos dele (com progresso e "Continuar") e os outros planos da igreja, com
+    "Ver plano" e "Começar". O plano em si é feito na Bíblia do site.
+  - **Marcações e anotações**: os versículos marcados e as anotações.
+  - **Abrir a Bíblia**.
+- **Voluntário**
+  - **Área do voluntário**: os times em que ele serve (função, unidade e quando), cadastrados em Admin → Servindo.
+  - **Minha escala**: "em breve". Por enquanto mostra o que está combinado em cada time. É aqui que vai entrar a
+    escala de cultos (confirmar presença, pedir troca).
+- **Meus dados**.
+
+Cada página tem endereço próprio (ex.: `/membro/#planos`, `/membro/#voluntario`).
 
 **Como funciona o acesso** (do mesmo jeito que o ClaudPlan): o membro fica numa tabela própria do banco
 (`members`), não no login do Supabase. O código de 6 números é guardado criptografado. Depois de 5 erros a conta

@@ -145,11 +145,59 @@
     showLogin('Você saiu da Área do Membro.', 'ok');
   }
 
+  /* ---------- menu lateral e páginas ---------- */
+  const MENU = [
+    { k: 'inicio', label: 'Início', icon: 'm-home' },
+    { k: 'contribuir', label: 'Contribuir', icon: 'm-give' },
+    { k: 'contribuicoes', label: 'Minhas contribuições', icon: 'm-receipt' },
+    { group: 'Bíblia', icon: 'm-book', items: [
+      { k: 'planos', label: 'Planos de leitura', icon: 'm-plan' },
+      { k: 'anotacoes', label: 'Marcações e anotações', icon: 'm-bookmark' },
+      { href: '../biblia/', label: 'Abrir a Bíblia', icon: 'm-ext' },
+    ] },
+    { group: 'Voluntário', icon: 'm-serve', items: [
+      { k: 'voluntario', label: 'Área do voluntário', icon: 'm-serve' },
+      { k: 'escala', label: 'Minha escala', icon: 'm-calendar', soon: true },
+    ] },
+    { sep: true },
+    { k: 'dados', label: 'Meus dados', icon: 'm-user' },
+  ];
+  const PAGES = {
+    inicio: { title: '', render: renderHome },
+    contribuir: { title: 'Contribuir', sub: 'Dízimos e ofertas por PIX ou cartão.', render: () => card('data-give', () => renderGive('pix')) },
+    contribuicoes: { title: 'Minhas contribuições', sub: 'O que a tesouraria já registrou.', render: () => card('data-history', renderHistory) },
+    planos: { title: 'Planos de leitura', sub: 'Escolha um plano da igreja e faça um dia de cada vez: estudo e leituras da Bíblia.', render: () => card('data-reading', renderReading) },
+    anotacoes: { title: 'Marcações e anotações', sub: 'Os versículos que você marcou e o que anotou na Bíblia.', render: () => card('data-marks', renderMarks) },
+    voluntario: { title: 'Área do voluntário', sub: 'Seus times e, em breve, a sua escala.', render: renderVolunteer },
+    escala: { title: 'Minha escala', sub: 'Em breve.', render: renderSchedule },
+    dados: { title: 'Meus dados', sub: 'Como a igreja te encontra.', render: () => card('data-me', renderMe) },
+  };
+  const pageKey = () => { const k = location.hash.slice(1); return PAGES[k] ? k : 'inicio'; };
+  const mainEl = () => app.querySelector('[data-main]');
+
+  // uma página com um card só (o card reaproveita o conteúdo que já existia)
+  function card(attr, fill) {
+    mainEl().insertAdjacentHTML('beforeend', `<section class="m-card m-card--page" ${attr}></section>`);
+    fill();
+  }
+
+  function menuHTML(current) {
+    const link = (it, sub = false) => (it.href
+      ? `<a href="${esc(it.href)}" class="${sub ? 'is-sub' : ''}">${icon(it.icon)}<span>${esc(it.label)}</span></a>`
+      : `<a href="#${it.k}" class="${sub ? 'is-sub' : ''}" ${it.k === current ? 'aria-current="page"' : ''}>${icon(it.icon)}<span>${esc(it.label)}</span>${it.soon ? '<em class="m-soon">em breve</em>' : ''}</a>`);
+    return MENU.map((it) => {
+      if (it.sep) return '<div class="m-nav__sep"></div>';
+      if (it.group) return `<p class="m-nav__group">${esc(it.group)}</p><div class="m-nav__subs">${it.items.map((x) => link(x, true)).join('')}</div>`;
+      return link(it);
+    }).join('');
+  }
+
   function renderDashboard() {
     const m = DATA.member;
-    const first = (m.name || '').split(' ')[0];
+    const initials = (m.name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
     app.innerHTML = `
-      <header class="a-top">
+      <header class="a-top m-top">
+        <button class="m-menubtn" type="button" data-menu-open aria-label="Abrir o menu" aria-controls="m-side" aria-expanded="false">${icon('m-menu')}</button>
         <a href="../index.html"><img class="a-top__logo" src="${LOGO}" alt="Chama Church"></a>
         <span class="a-top__tag">Área do membro</span>
         <div class="a-top__right">
@@ -157,28 +205,166 @@
           <button class="btn btn--gray" type="button" data-logout>${icon('m-out')}Sair</button>
         </div>
       </header>
-      <main class="m-wrap">
-        <div class="m-hello">
-          <h1>Olá, ${esc(first)}</h1>
-          <p>${m.unit ? `${esc(m.unit)} · ` : ''}Que bom ter você em casa.</p>
-        </div>
-        <div class="m-grid">
-          <section class="m-card" data-give aria-labelledby="t-give"></section>
-          <section class="m-card" data-history aria-labelledby="t-history"></section>
-          <section class="m-card m-card--wide" data-reading aria-labelledby="t-reading"></section>
-          <section class="m-card m-card--wide" data-marks aria-labelledby="t-marks"></section>
-          <section class="m-card" data-serving aria-labelledby="t-serving"></section>
-          <section class="m-card" data-me aria-labelledby="t-me"></section>
-        </div>
-      </main>`;
+      <div class="m-layout">
+        <aside class="m-side" id="m-side" aria-label="Menu da Área do Membro">
+          <div class="m-side__head">
+            <div class="m-side__user"><span class="m-avatar" aria-hidden="true">${esc(initials)}</span><span><strong>${esc(m.name)}</strong><small>${esc(m.unit || 'Chama Church')}</small></span></div>
+            <button class="m-menuclose" type="button" data-menu-close aria-label="Fechar o menu">${icon('m-close')}</button>
+          </div>
+          <nav class="m-nav" data-nav></nav>
+        </aside>
+        <div class="m-backdrop" data-menu-close hidden></div>
+        <main class="m-main" data-main></main>
+      </div>`;
     app.querySelector('[data-logout]').addEventListener('click', logout);
-    renderGive('pix');
-    renderHistory();
+    app.querySelectorAll('[data-menu-open]').forEach((b) => b.addEventListener('click', () => setMenu(true)));
+    app.querySelectorAll('[data-menu-close]').forEach((b) => b.addEventListener('click', () => setMenu(false)));
     PLANS = null;
-    renderReading();
-    renderMarks();
-    renderServing();
-    renderMe();
+    showPage();
+  }
+
+  // menu no celular (abre por cima da página)
+  function setMenu(open) {
+    document.body.classList.toggle('m-menu-open', open);
+    app.querySelector('[data-menu-open]')?.setAttribute('aria-expanded', String(open));
+    const back = app.querySelector('.m-backdrop');
+    if (back) back.hidden = !open;
+  }
+
+  function showPage() {
+    if (!DATA) return;
+    const k = pageKey();
+    const P = PAGES[k];
+    app.querySelector('[data-nav]').innerHTML = menuHTML(k);
+    app.querySelectorAll('[data-nav] a').forEach((a) => a.addEventListener('click', () => setMenu(false)));
+    const main = mainEl();
+    main.innerHTML = P.title ? `<header class="m-page__head"><h1>${esc(P.title)}</h1>${P.sub ? `<p>${esc(P.sub)}</p>` : ''}</header>` : '';
+    main.dataset.page = k;
+    P.render();
+    document.title = `${P.title || 'Início'} · Área do Membro · Chama Church`;
+    window.scrollTo({ top: 0 });
+  }
+  window.addEventListener('hashchange', showPage);
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') setMenu(false); });
+
+  /* ---------- início: resumo de tudo ---------- */
+  async function renderHome() {
+    const m = DATA.member;
+    const first = (m.name || '').split(' ')[0];
+    const yearNow = new Date().getFullYear();
+    const rows = (DATA.contributions || []).filter((c) => +String(c.date).slice(0, 4) === yearNow);
+    const total = rows.reduce((t, c) => t + c.amount_cents, 0);
+    const serving = DATA.serving || [];
+    const marks = DATA.marks_total || (DATA.marks || []).length;
+    const notes = DATA.notes_total || (DATA.notes || []).length;
+    const main = mainEl();
+    main.innerHTML = `
+      <div class="m-hello">
+        <h1>Olá, ${esc(first)}</h1>
+        <p>${m.unit ? `${esc(m.unit)} · ` : ''}Que bom ter você em casa.</p>
+      </div>
+      <div class="m-dash">
+        <section class="m-tile m-tile--wide" data-home-plan aria-label="Plano de leitura">
+          <p class="m-tile__label">${icon('m-plan')}Plano de leitura</p>
+          <p class="m-tile__text">Carregando…</p>
+        </section>
+        <a class="m-tile" href="#contribuicoes">
+          <p class="m-tile__label">${icon('m-receipt')}Contribuições em ${yearNow}</p>
+          <p class="m-tile__big">${money(total)}</p>
+          <p class="m-tile__text">${rows.length} ${rows.length === 1 ? 'contribuição registrada' : 'contribuições registradas'}</p>
+        </a>
+        <a class="m-tile" href="#voluntario">
+          <p class="m-tile__label">${icon('m-serve')}Onde eu sirvo</p>
+          ${serving.length
+    ? `<p class="m-tile__big">${esc(serving[0].team)}</p><p class="m-tile__text">${serving.length > 1 ? `e mais ${serving.length - 1} ${serving.length === 2 ? 'time' : 'times'}` : esc([serving[0].role, serving[0].unit].filter(Boolean).join(' · ') || 'Seu time')}</p>`
+    : '<p class="m-tile__big">Nenhum time ainda</p><p class="m-tile__text">Veja os times e comece a servir</p>'}
+        </a>
+        <a class="m-tile" href="#anotacoes">
+          <p class="m-tile__label">${icon('m-bookmark')}Bíblia</p>
+          <p class="m-tile__big">${marks} ${marks === 1 ? 'marcação' : 'marcações'}</p>
+          <p class="m-tile__text">${notes} ${notes === 1 ? 'anotação' : 'anotações'}</p>
+        </a>
+        <a class="m-tile" href="#contribuir">
+          <p class="m-tile__label">${icon('m-give')}Contribuir</p>
+          <p class="m-tile__big">Dízimos e ofertas</p>
+          <p class="m-tile__text">PIX e cartão</p>
+        </a>
+        <a class="m-tile" href="#escala">
+          <p class="m-tile__label">${icon('m-calendar')}Minha escala</p>
+          <p class="m-tile__big">Em breve</p>
+          <p class="m-tile__text">Seus dias de servir, num lugar só</p>
+        </a>
+      </div>`;
+    // plano de leitura em destaque
+    const box = main.querySelector('[data-home-plan]');
+    try {
+      if (!PLANS) {
+        const r = await rpc('plans_list', { p_token: getSession()?.token || null });
+        PLANS = r.ok ? r.plans || [] : [];
+      }
+    } catch { PLANS = null; }
+    if (!box.isConnected) return;
+    const mine = (PLANS || []).filter((x) => x.started_at && !x.finished_at);
+    const x = mine[0];
+    if (x) {
+      const pct = x.days ? Math.round((x.done / x.days) * 100) : 0;
+      box.innerHTML = `
+        <p class="m-tile__label">${icon('m-plan')}Seu plano de leitura</p>
+        <p class="m-tile__big">${esc(x.title)}</p>
+        <p class="m-tile__text">Dia ${x.next_day || 1} de ${x.days} · ${pct}% concluído</p>
+        <div class="m-progress__bar"><span style="width:${pct}%"></span></div>
+        <div class="m-tile__btns"><a class="btn btn--white btn--sm" href="${esc(planLink(x.id, x.next_day || 1))}">Continuar · Dia ${x.next_day || 1}</a><a class="btn btn--gray btn--sm" href="#planos">Ver planos</a></div>`;
+    } else {
+      const n = (PLANS || []).length;
+      box.innerHTML = `
+        <p class="m-tile__label">${icon('m-plan')}Plano de leitura</p>
+        <p class="m-tile__big">${n ? 'Comece um plano' : 'Nenhum plano ainda'}</p>
+        <p class="m-tile__text">${n ? `${n} ${n === 1 ? 'plano disponível' : 'planos disponíveis'} da igreja: um dia de cada vez, com estudo e leituras.` : 'Quando a igreja publicar um plano, ele aparece aqui.'}</p>
+        ${n ? '<div class="m-tile__btns"><a class="btn btn--white btn--sm" href="#planos">Ver planos</a></div>' : ''}`;
+    }
+  }
+
+  /* ---------- área do voluntário ---------- */
+  function renderVolunteer() {
+    const list = DATA.serving || [];
+    const wa = SETTINGS.whatsapp;
+    mainEl().insertAdjacentHTML('beforeend', `
+      ${list.length ? `<div class="m-teams">${list.map((t) => `
+        <article class="m-team">
+          <span class="m-team__icon">${icon('m-serve')}</span>
+          <div>
+            <h2>${esc(t.team)}</h2>
+            ${t.role ? `<p><strong>Função:</strong> ${esc(t.role)}</p>` : ''}
+            ${t.unit ? `<p><strong>Unidade:</strong> ${esc(t.unit)}</p>` : ''}
+            ${t.schedule ? `<p><strong>Quando:</strong> ${esc(t.schedule)}</p>` : ''}
+          </div>
+        </article>`).join('')}</div>`
+    : `<section class="m-card m-card--page"><div class="m-empty">Você ainda não está em nenhum time de voluntários.<br><a class="btn btn--white btn--sm" href="../servir/#times">Conhecer os times</a></div></section>`}
+      <div class="m-dash m-dash--two">
+        <a class="m-tile" href="#escala">
+          <p class="m-tile__label">${icon('m-calendar')}Minha escala</p>
+          <p class="m-tile__big">Em breve</p>
+          <p class="m-tile__text">Os cultos em que você está escalado, num lugar só.</p>
+        </a>
+        <a class="m-tile" href="../servir/#times">
+          <p class="m-tile__label">${icon('m-serve')}Times de voluntários</p>
+          <p class="m-tile__big">${list.length ? 'Servir em outro time' : 'Quero servir'}</p>
+          <p class="m-tile__text">Recepção, kids, mídia, louvor e ação social.</p>
+        </a>
+      </div>
+      ${wa ? `<a class="m-link" href="${esc(waUrl(wa, 'Olá! Tenho uma dúvida sobre o meu time de voluntários.'))}" target="_blank" rel="noopener">${icon('m-whatsapp')}Falar com a igreja sobre o meu time</a>` : ''}`);
+  }
+
+  /* ---------- minha escala (em breve) ---------- */
+  function renderSchedule() {
+    const list = (DATA.serving || []).filter((t) => t.schedule);
+    mainEl().insertAdjacentHTML('beforeend', `
+      <section class="m-card m-card--page m-soonbox">
+        <span class="m-soonbox__icon">${icon('m-calendar')}</span>
+        <h2>A escala vai ficar aqui</h2>
+        <p>Em breve você vai ver os cultos em que está escalado, confirmar presença e pedir troca com alguém do time, tudo por aqui.</p>
+        ${list.length ? `<div class="m-soonbox__now"><p class="m-label">Por enquanto, o que está combinado</p>${list.map((t) => `<p><strong>${esc(t.team)}</strong> · ${esc(t.schedule)}</p>`).join('')}</div>` : ''}
+      </section>`);
   }
 
   /* ---------- contribuir ---------- */
@@ -337,17 +523,6 @@
       ${marks.length ? `<div class="m-marks">${marks.map((m) => `
         <a class="m-mark" href="${esc(markLink(m.usfm))}"><span class="m-dot m-dot--${esc(m.color)}"></span>${esc(label(m.usfm))}</a>`).join('')}</div>` : ''}
       ${!marks.length && !notes.length ? '<div class="m-empty">Você ainda não marcou nem anotou nenhum versículo.</div>' : ''}`;
-  }
-
-  /* ---------- onde eu sirvo ---------- */
-  function renderServing() {
-    const list = DATA.serving || [];
-    const wa = SETTINGS.whatsapp;
-    app.querySelector('[data-serving]').innerHTML = `
-      <div class="m-card__head"><div><h2 id="t-serving">Onde eu sirvo</h2><p>Seus times e escalas</p></div></div>
-      ${list.length ? `<ul class="m-serve">${list.map((s) => `
-        <li><strong>${esc(s.team)}${s.role ? ` · ${esc(s.role)}` : ''}</strong>${s.unit ? `<span>${esc(s.unit)}</span>` : ''}${s.schedule ? `<span>${esc(s.schedule)}</span>` : ''}</li>`).join('')}</ul>`
-      : `<div class="m-empty">Você ainda não está em nenhum time.${wa ? `<br><a class="btn btn--gray btn--sm" href="${esc(waUrl(wa, 'Olá! Quero servir na Chama Church.'))}" target="_blank" rel="noopener">Quero servir</a>` : ''}</div>`}`;
   }
 
   /* ---------- meus dados ---------- */
