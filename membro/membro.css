@@ -257,3 +257,26 @@ a.m-tile:hover { border-color: #3a3a3a; background: #181818; }
 .m-side__foot button:hover { background: #2a1515; color: #fecaca; }
 .m-side__foot button:hover svg { color: #fecaca; }
 .m-nav__sep + a { margin-bottom: 4px; }
+
+/* menu lateral compacto, sem rolagem: submenus que abrem e fecham */
+.m-side { padding: 16px 12px; overflow: hidden; }
+.m-side__head { padding: 2px 8px 14px; margin-bottom: 8px; }
+.m-avatar { width: 38px; height: 38px; font-size: 14px; }
+.m-nav a, .m-nav__grp { min-height: 40px; }
+.m-nav__grp {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 0 12px; border-radius: 10px;
+  font: inherit; font-size: 15px; color: var(--soft); text-align: left; transition: background-color .2s, color .2s;
+}
+.m-nav__grp svg { width: 20px; height: 20px; flex: none; color: var(--muted); transition: color .2s, transform .2s; }
+.m-nav__grp svg:last-child { width: 16px; height: 16px; margin-left: auto; }
+.m-nav__grp[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+.m-nav__grp:hover { background: #161616; color: #fff; }
+.m-nav__grp:hover svg { color: #fff; }
+.m-nav__grp.has-current { color: #fff; font-weight: 600; }
+.m-nav__grp.has-current svg:first-child { color: #fff; }
+.m-nav__subs { display: grid; gap: 2px; margin: 2px 0 6px 21px; padding-left: 10px; border-left: 1px solid #2a2a2a; }
+.m-nav__subs[hidden] { display: none; }
+.m-nav__subs a { min-height: 36px; font-size: 14.5px; }
+.m-nav__subs a svg { width: 14px; height: 14px; margin-left: 2px; }
+.m-side__foot { padding-top: 10px; }
+.m-side__foot a, .m-side__foot button { min-height: 40px; }

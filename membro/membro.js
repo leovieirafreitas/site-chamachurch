@@ -217,20 +217,24 @@
   /* ---------- menu lateral e páginas ---------- */
   const MENU = [
     { k: 'inicio', label: 'Início', icon: 'm-home' },
-    { k: 'contribuir', label: 'Contribuir', icon: 'm-give' },
-    { k: 'contribuicoes', label: 'Minhas contribuições', icon: 'm-receipt' },
-    { group: 'Bíblia', icon: 'm-book', items: [
-      { k: 'planos', label: 'Planos de leitura', icon: 'm-plan' },
-      { k: 'anotacoes', label: 'Marcações e anotações', icon: 'm-bookmark' },
-      { href: '../biblia/', label: 'Abrir a Bíblia', icon: 'm-ext' },
+    { group: 'contribuicao', label: 'Contribuição', icon: 'm-give', items: [
+      { k: 'contribuir', label: 'Contribuir' },
+      { k: 'contribuicoes', label: 'Minhas contribuições' },
     ] },
-    { group: 'Voluntário', icon: 'm-serve', items: [
-      { k: 'voluntario', label: 'Área do voluntário', icon: 'm-serve' },
-      { k: 'escala', label: 'Minha escala', icon: 'm-calendar', soon: true },
+    { group: 'biblia', label: 'Bíblia', icon: 'm-book', items: [
+      { k: 'planos', label: 'Planos de leitura' },
+      { k: 'anotacoes', label: 'Marcações e anotações' },
+      { href: '../biblia/', label: 'Abrir a Bíblia', ext: true },
     ] },
-    { sep: true },
+    { group: 'voluntario', label: 'Voluntário', icon: 'm-serve', items: [
+      { k: 'voluntario', label: 'Área do voluntário' },
+      { k: 'escala', label: 'Minha escala', soon: true },
+    ] },
     { k: 'dados', label: 'Meus dados', icon: 'm-user' },
   ];
+  // submenu aberto (só um por vez); começa aberto o que tem a página atual
+  let openGroup = null;
+  const groupOf = (k) => MENU.find((it) => it.group && it.items.some((x) => x.k === k))?.group || null;
   const PAGES = {
     inicio: { title: '', render: renderHome },
     contribuir: { title: 'Contribuir', sub: 'Dízimos e ofertas por PIX ou cartão.', render: () => card('data-give', () => renderGive('pix')) },
@@ -251,14 +255,30 @@
   }
 
   function menuHTML(current) {
-    const link = (it, sub = false) => (it.href
-      ? `<a href="${esc(it.href)}" class="${sub ? 'is-sub' : ''}">${icon(it.icon)}<span>${esc(it.label)}</span></a>`
-      : `<a href="#${it.k}" class="${sub ? 'is-sub' : ''}" ${it.k === current ? 'aria-current="page"' : ''}>${icon(it.icon)}<span>${esc(it.label)}</span>${it.soon ? '<em class="m-soon">em breve</em>' : ''}</a>`);
+    const link = (it) => (it.href
+      ? `<a href="${esc(it.href)}">${it.icon ? icon(it.icon) : ''}<span>${esc(it.label)}</span>${it.ext ? icon('m-ext') : ''}</a>`
+      : `<a href="#${it.k}" ${it.k === current ? 'aria-current="page"' : ''}>${it.icon ? icon(it.icon) : ''}<span>${esc(it.label)}</span>${it.soon ? '<em class="m-soon">em breve</em>' : ''}</a>`);
     return MENU.map((it) => {
-      if (it.sep) return '<div class="m-nav__sep"></div>';
-      if (it.group) return `<p class="m-nav__group">${esc(it.group)}</p><div class="m-nav__subs">${it.items.map((x) => link(x, true)).join('')}</div>`;
-      return link(it);
+      if (!it.group) return link(it);
+      const open = openGroup === it.group;
+      const here = it.items.some((x) => x.k === current);
+      return `
+        <button type="button" class="m-nav__grp${here ? ' has-current' : ''}" data-grp="${it.group}" aria-expanded="${open}" aria-controls="grp-${it.group}">${icon(it.icon)}<span>${esc(it.label)}</span>${icon('m-chev')}</button>
+        <div class="m-nav__subs" id="grp-${it.group}" ${open ? '' : 'hidden'}>${it.items.map(link).join('')}</div>`;
     }).join('');
+  }
+
+  function bindMenu() {
+    const nav = app.querySelector('[data-nav]');
+    nav.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => setMenu(false)));
+    nav.querySelectorAll('[data-grp]').forEach((btn) => btn.addEventListener('click', () => {
+      openGroup = openGroup === btn.dataset.grp ? null : btn.dataset.grp;
+      nav.querySelectorAll('[data-grp]').forEach((b) => {
+        const on = b.dataset.grp === openGroup;
+        b.setAttribute('aria-expanded', String(on));
+        document.getElementById(`grp-${b.dataset.grp}`).hidden = !on;
+      });
+    }));
   }
 
   function renderDashboard() {
@@ -304,8 +324,9 @@
     if (!DATA) return;
     const k = pageKey();
     const P = PAGES[k];
+    if (groupOf(k)) openGroup = groupOf(k);
     app.querySelector('[data-nav]').innerHTML = menuHTML(k);
-    app.querySelectorAll('[data-nav] a').forEach((a) => a.addEventListener('click', () => setMenu(false)));
+    bindMenu();
     const main = mainEl();
     main.innerHTML = P.title ? `<header class="m-page__head"><h1>${esc(P.title)}</h1>${P.sub ? `<p>${esc(P.sub)}</p>` : ''}</header>` : '';
     main.dataset.page = k;
