@@ -64,55 +64,124 @@
   /* =======================================================
      LOGIN
      ======================================================= */
-  function showLogin(note = '', kind = 'error') {
+  // Etapa 1: e-mail. Etapa 2: código de 6 números, um em cada quadradinho.
+  // Se a sessão terminou, já abre na etapa do código com o e-mail de antes.
+  function showLogin(note = '', kind = 'error', step = null) {
+    const prevEmail = getSession()?.email || '';
+    showLoginStep(step || (prevEmail ? 'code' : 'email'), prevEmail, note, kind);
+  }
+
+  function showLoginStep(step, email, note = '', kind = 'error') {
     const wa = SETTINGS.whatsapp;
+    const lost = wa ? `<a href="${esc(waUrl(wa, `Olá! Preciso do meu código de acesso para a Área do Membro${email ? ` (${email})` : ''}.`))}" target="_blank" rel="noopener">Não tenho ou perdi meu código</a>` : '';
+    const msg = note ? `<p class="${kind === 'ok' ? 'a-ok' : 'a-error'}" role="alert">${esc(note)}</p>` : '';
+    const body = step === 'email' ? `
+        <p class="a-auth__sub">Entre com o e-mail que você cadastrou na igreja.</p>
+        <form novalidate data-step="email">
+          ${msg}
+          <label class="a-field"><span>E-mail</span><input type="email" name="email" autocomplete="email" inputmode="email" placeholder="seuemail@exemplo.com" required value="${esc(email)}"></label>
+          <button class="btn btn--white" type="submit">Continuar</button>
+        </form>
+        <div class="a-auth__links">${lost}<a href="../index.html">Voltar ao site</a></div>` : `
+        <p class="a-auth__sub">Digite o código de 6 números que a igreja te enviou.</p>
+        <div class="m-otp-email"><span>${esc(email)}</span><button type="button" class="a-linkbtn" data-change-email>Trocar e-mail</button></div>
+        <form novalidate data-step="code">
+          ${msg}
+          <div class="m-otp" role="group" aria-label="Código de acesso de 6 números">
+            ${Array.from({ length: 6 }, (_, i) => `<input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" size="1" ${i === 0 ? 'autocomplete="one-time-code"' : 'autocomplete="off"'} aria-label="Número ${i + 1} de 6" data-otp="${i}">`).join('')}
+          </div>
+          <button class="btn btn--white" type="submit">Entrar</button>
+        </form>
+        <div class="a-auth__links">${lost}<a href="../index.html">Voltar ao site</a></div>`;
     app.innerHTML = `
       <div class="a-auth"><div class="a-auth__card">
         <a href="../index.html"><img class="a-auth__logo" src="${LOGO}" alt="Chama Church"></a>
         <h1>Área do Membro</h1>
-        <p class="a-auth__sub">Entre com o seu e-mail e o código de acesso de 6 números que a igreja te enviou.</p>
-        <form novalidate>
-          ${note ? `<p class="${kind === 'ok' ? 'a-ok' : 'a-error'}" role="alert">${esc(note)}</p>` : ''}
-          <label class="a-field"><span>E-mail</span><input type="email" name="email" autocomplete="email" required></label>
-          <label class="a-field"><span>Código de acesso</span><input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required></label>
-          <button class="btn btn--white" type="submit">Entrar</button>
-        </form>
-        <div class="a-auth__links">
-          ${wa ? `<a href="${esc(waUrl(wa, 'Olá! Preciso do meu código de acesso para a Área do Membro.'))}" target="_blank" rel="noopener">Não tenho ou perdi meu código</a>` : ''}
-          <a href="../index.html">Voltar ao site</a>
-        </div>
+        ${body}
       </div></div>`;
-
     const form = app.querySelector('form');
-    const prevEmail = getSession()?.email;
-    if (prevEmail) form.elements.email.value = prevEmail;
-    (prevEmail ? form.elements.code : form.elements.email).focus();
-    form.elements.code.addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6); });
 
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!form.reportValidity()) return;
-      const email = form.elements.email.value.trim().toLowerCase();
+    if (step === 'email') {
+      form.elements.email.focus();
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const value = form.elements.email.value.trim().toLowerCase();
+        if (!form.reportValidity() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+          showLoginStep('email', value, 'Confira o e-mail: parece que está incompleto.');
+          return;
+        }
+        showLoginStep('code', value);
+      });
+      return;
+    }
+
+    // ----- os 6 quadradinhos do código -----
+    const boxes = [...app.querySelectorAll('[data-otp]')];
+    const code = () => boxes.map((b) => b.value).join('');
+    const paint = () => boxes.forEach((b) => b.classList.toggle('is-filled', !!b.value));
+    const fill = (digits, from = 0) => {
+      const d = String(digits).replace(/\D/g, '').slice(0, 6 - from).split('');
+      d.forEach((n, k) => { boxes[from + k].value = n; });
+      paint();
+      const next = boxes[Math.min(5, from + d.length)];
+      next.focus();
+      next.select();
+      if (code().length === 6) submit();
+    };
+    boxes.forEach((box, i) => {
+      box.addEventListener('focus', () => box.select());
+      box.addEventListener('input', () => {
+        const v = box.value.replace(/\D/g, '');
+        if (v.length > 1) { fill(v, i); return; }   // colou ou o celular preencheu de uma vez
+        box.value = v;
+        paint();
+        if (v && i < 5) boxes[i + 1].focus();
+        if (code().length === 6) submit();
+      });
+      box.addEventListener('keydown', (e) => {
+        if (e.key === 'Backspace' && !box.value && i > 0) { e.preventDefault(); boxes[i - 1].value = ''; boxes[i - 1].focus(); paint(); }
+        else if (e.key === 'ArrowLeft' && i > 0) { e.preventDefault(); boxes[i - 1].focus(); }
+        else if (e.key === 'ArrowRight' && i < 5) { e.preventDefault(); boxes[i + 1].focus(); }
+      });
+      box.addEventListener('paste', (e) => {
+        const t = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+        if (!/\d/.test(t)) return;
+        e.preventDefault();
+        fill(t, i);
+      });
+    });
+    boxes[0].focus();
+    app.querySelector('[data-change-email]').addEventListener('click', () => showLoginStep('email', email));
+
+    let busy = false;
+    async function submit() {
+      if (busy) return;
+      if (code().length !== 6) { boxes[code().length].focus(); return; }
+      busy = true;
       const btn = form.querySelector('[type="submit"]');
       btn.disabled = true;
       btn.textContent = 'Entrando…';
+      boxes.forEach((b) => { b.disabled = true; });
       try {
-        const r = await rpc('member_login', { p_email: email, p_code: form.elements.code.value });
+        const r = await rpc('member_login', { p_email: email, p_code: code() });
         if (!r.ok) {
-          const msg = {
-            invalido: 'E-mail ou código incorretos.',
+          const msgs = {
+            invalido: 'Código incorreto. Confira e tente de novo.',
             bloqueado: 'Muitas tentativas erradas. Espere 15 minutos e tente de novo.',
             muitas_tentativas: 'Muitas tentativas erradas. Espere 15 minutos e tente de novo.',
-          }[r.error] || 'Não foi possível entrar.';
-          showLogin(msg);
+          };
+          showLoginStep('code', email, msgs[r.error] || 'Não foi possível entrar.');
+          const card = app.querySelector('.m-otp');
+          card?.classList.add('is-wrong');
           return;
         }
         setSession({ token: r.token, email });
         await loadDashboard();
       } catch {
-        showLogin('Sem conexão com o servidor. Verifique a internet e tente de novo.');
+        showLoginStep('code', email, 'Sem conexão com o servidor. Verifique a internet e tente de novo.');
       }
-    });
+    }
+    form.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
   }
 
   /* =======================================================
