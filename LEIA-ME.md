@@ -164,6 +164,49 @@ antigo sem dar erro: todo código que chega por e-mail passa a dar "Código inco
 **Próximo passo combinado:** contribuição automática (PIX/cartão por um serviço de pagamento, preenchendo o
 histórico sozinho).
 
+## Área do Criativo
+
+Endereço: **`/criativo`** (ex.: `chamachurch.com.br/criativo`). É o painel de materiais do time criativo (artes,
+vídeos, pautas), no estilo de um quadro do Trello. Não aparece no menu do site nem no Google: o time recebe o endereço.
+
+- **Entrada:** só quem está no time. A pessoa digita o e-mail e recebe um código de 6 números (o mesmo envio pelo
+  Resend da Área do Membro). A sessão vale 30 dias.
+- **Menu lateral, como no Trello:** *Quadros* (um por mês: aparecem os meses com material, o mês atual e "Sem
+  data"; "Outro mês" abre os 12 meses), *Calendário*, *Campanhas*, *Meu time* e, no pé, quem está logado e o botão
+  de sair.
+- **Período:** ano, mês e semana (de segunda a domingo). As semanas do mês aberto ficam em cima do quadro. Cada
+  período tem endereço próprio: `/criativo/#2026`, `/criativo/#2026/12`, `/criativo/#2026/12/s2`,
+  `/criativo/#sem-data`.
+- **Sem data:** material sem data não aparece dentro dos meses, só em "Sem data". Quem quiser ver junto liga em
+  "+ Adicionar filtro" → "Materiais sem data".
+- **Vistas:** Quadro (colunas por andamento, arrastar muda o andamento), Campanhas (uma coluna por campanha,
+  arrastar muda a campanha), Lista e Calendário (no ano mostra os 12 meses, no mês uma coluna por semana, na
+  semana os 7 dias, e arrastar muda a data).
+- **Meu time:** o admin convida, troca o papel e remove. Clicar em alguém do time na lateral mostra só os
+  materiais dessa pessoa.
+  - *Convidar:* basta digitar o e-mail. Quem já tem cadastro no banco (Área do Membro ou admin do site) aparece
+    na hora, com o nome, pronto para convidar. Quem não tem também pode ser convidado: escreve o próprio nome
+    quando entra.
+  - *Aceitar:* a pessoa recebe o convite por e-mail, entra com o e-mail e o código e toca em **Aceitar convite**.
+    Só depois disso ela vê os materiais e aparece no time. Enquanto não aceita, fica em "Convites esperando" (só o
+    admin vê), onde dá para reenviar ou retirar o convite.
+  - O primeiro admin é quem já era admin do site quando o Criativo foi instalado; todos os outros entram por
+    convite.
+
+  Papéis:
+  - *Só vê* (padrão de quem é convidado): abre os cartões e vê tudo, mas o cartão fica fechado, sem alterar nada.
+  - *Edita*: cria, altera e move os materiais.
+  - *Admin*: também cuida do time, das campanhas e dos avisos.
+- **Data e horário do material:** o calendário e a lista de horários são do próprio Criativo (verde, mesma
+  fonte), não os do navegador.
+- **Ao mesmo tempo:** o que uma pessoa muda aparece para as outras em até 15 segundos. Se duas mexem no mesmo
+  material, a segunda vê o que mudou antes de gravar por cima. Só aparece aviso se a conexão cair.
+
+Arquivos: `criativo/` (página, visual e código). Banco: `supabase/criativo.sql` (tabelas e funções; pode rodar de
+novo) e `supabase/criativo-dados.sql` (carga inicial: 44 materiais, 5 campanhas e 3 avisos do painel original). Este
+último e a pasta `pacote-leo/` (o painel original) têm links do Drive, por isso ficam fora do GitHub e do site
+publicado (`.gitignore` e `.dockerignore`).
+
 ## Bíblia
 
 Endereço: **`/biblia`** (ex.: `seudominio.com.br/biblia/?r=JHN.3`). Fica no menu do site como "Bíblia".

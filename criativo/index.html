@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<!-- aberto sem a barra no fim (/criativo): vai para /criativo/, senão os arquivos da página não carregam -->
+<script>if (!/(\/|\.html)$/.test(location.pathname)) location.replace(location.pathname + '/' + location.search + location.hash);</script>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Criativo · Chama Church</title>
+<link rel="icon" href="../assets/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script>
+(function(){var t=null;try{t=localStorage.getItem("chama-criativo-tema")}catch(e){}
+if(t!=="dark"&&t!=="light")t=(window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches)?"dark":"light";
+document.documentElement.setAttribute("data-theme",t);})();
+</script>
+<link rel="stylesheet" href="criativo.css?v=20261208c">
+</head>
+<body>
+
+<!-- logo da Chama Church (o mesmo desenho do painel do José), usado na entrada e na lateral -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="logo-chama" viewBox="0 0 2376 793.8">
+<path  d="M796.84,376.22c-.22-4.85-.47-9.7-.93-14.53-.96-10.07-2.18-20.11-3.86-30.1-3.06-18.2-7.33-36.09-12.88-53.69-3.96-12.56-8.54-24.88-13.74-36.99-5.48-12.79-11.63-25.25-18.42-37.39-6.96-12.43-14.6-24.44-22.85-36.06-10.57-14.88-22.07-28.99-34.63-42.22-6.27-6.6-12.86-12.9-19.43-19.21-8.78-8.41-18.16-16.13-27.79-23.53-22.67-17.41-46.91-32.24-72.76-44.44-23.45-11.06-47.74-19.75-72.88-26.08-20.78-5.24-41.85-8.79-63.2-10.53-9.34-.76-18.72-1.08-28.09-1.35-14.58-.42-29.13.24-43.65,1.57-14.12,1.29-28.12,3.34-42.02,6.12-36.88,7.37-72,19.76-105.35,37.12-41.27,21.49-77.69,49.37-109.25,83.57-26.54,28.75-48.35,60.74-65.45,95.96-12.41,25.57-21.92,52.18-28.58,79.81-4.93,20.43-8.2,41.13-9.73,62.08-.74,10.15-.96,20.34-1.35,28.98.29,8.5.51,15.44.77,22.39.37,9.98,1.35,19.92,2.61,29.82,1.54,12.11,3.66,24.12,6.33,36.04,7.51,33.54,19.2,65.56,35.1,96.03,20.57,39.42,47.04,74.38,79.3,104.97,27.41,25.97,57.9,47.6,91.44,64.93,24.16,12.48,49.35,22.35,75.55,29.66,14.75,4.11,29.69,7.46,44.83,9.71,9.53,1.41,19.11,2.55,28.71,3.4,8.79.78,17.62,1.17,26.45,1.44,6.47.2,12.95.07,19.42-.17,8.35-.32,16.71-.71,25.04-1.42,12.3-1.04,24.51-2.8,36.66-5.05,25.89-4.79,51.05-12.09,75.48-21.89,33.58-13.47,64.74-31.2,93.52-53.14,13.87-10.57,26.97-22.02,39.34-34.29,5.6-5.56,10.95-11.37,16.25-17.22,12.16-13.43,23.19-27.75,33.3-42.77,10.91-16.21,20.56-33.13,28.97-50.77,6.33-13.29,11.93-26.89,16.74-40.8,7.53-21.8,13.07-44.09,16.72-66.87,2.44-15.21,3.99-30.5,4.57-45.87.27-7.26.76-14.54.25-21.84-.36-5.11-.26-10.25-.49-15.37ZM731.77,435.98c-6.09,51.38-23.27,98.75-51.41,142.14-11.6,17.89-24.83,34.48-39.64,49.82-26.05,27-55.75,49.06-89.15,66.14-27.8,14.22-57.03,24.3-87.66,30.3-12.99,2.54-26.07,4.32-39.27,5.3-11.24.83-22.49,1.24-33.76.94-40.25-1.07-79.15-8.85-116.58-23.77-30.74-12.26-59.02-28.77-84.91-49.39-12.21-9.72-23.71-20.24-34.43-31.58-12.3-13.02-23.56-26.88-33.65-41.7-9.06-13.29-17.17-27.13-24.23-41.59-9.48-19.4-16.97-39.54-22.5-60.41-3.53-13.32-6.26-26.81-8.01-40.47-.99-7.69-1.57-15.43-2.24-23.15-.88-10.09-.94-20.22-.68-30.34.15-6.13.64-12.25,1.07-18.37.94-13.75,2.98-27.36,5.77-40.84,4.69-22.61,11.66-44.49,20.96-65.63,7.85-17.83,17.16-34.86,28-51.05,8.95-13.37,18.8-26.03,29.56-37.99,26.45-29.39,57.11-53.39,91.98-72,26.7-14.26,54.85-24.64,84.4-31.22,11.79-2.63,23.7-4.56,35.7-5.93,16.99-1.93,34.04-2.52,51.11-1.83,44.81,1.82,87.62,12.05,128.31,30.98,32.44,15.09,61.71,34.9,87.83,59.34,26.88,25.15,49.05,53.96,66.46,86.41,15.38,28.66,26.25,58.94,32.72,90.81,2.05,10.11,3.57,20.31,4.66,30.58,1.24,11.71,1.89,24.65,1.93,37.18-.1,11.4-.81,24.39-2.34,37.33Z"/>
+<path  d="M616.45,508.57c-2.69-15.06-6.86-29.71-12.32-43.99-4.85-12.69-10.52-24.99-17.37-36.74-1.53-2.62-3.35-5.11-4.57-7.86-3.38-7.65-6.66-15.35-9.7-23.14-2.87-7.36-5.29-14.88-6.08-22.82-.07-.68-.57-1.32-.84-1.98-.38-.91-1-1.82-1.05-2.75-.13-2.28-.14-4.6.06-6.87.36-4.23.91-8.45,1.33-12.67.06-.65-.04-1.35-.22-1.99-.9-3.07-2.97-5.1-5.89-6.24-1.38-.53-2.83-.89-4.28-1.21-2.01-.44-2.26-.75-1.6-2.73.89-2.69,1.88-5.35,2.78-8.04,5.57-16.8,10.16-33.85,12.89-51.37,1.27-8.14,2.1-16.33,2.43-24.55.29-7.21.08-14.43-.65-21.63-1.01-10.05-3.02-19.87-6.61-29.33-2.77-7.3-6.34-14.16-11.55-20.06-.52-.59-.82-1.38-1.19-2.1-1.67-3.23-3.19-6.56-5.03-9.69-7.78-13.19-18.37-23.77-30.85-32.48-18.63-13-39.31-21.3-61.36-26.38-1.84-.42-3.72-.65-5.58-.95-2.26-.37-4.61-.44-6.75-1.15-4.34-1.45-8.67-3.02-12.82-4.94-5.25-2.42-10.64-4.71-14.55-9.29-.21-.25-.52-.43-.8-.62-3.82-2.54-7.3-1.95-10.09,1.71-1.7,2.23-2.66,4.82-3.68,7.4-1.09,2.76-.81,5.39.25,8.06,1.16,2.93,2.96,5.44,5.03,7.77,3.67,4.11,7.97,7.46,12.51,10.54,9.19,6.23,19.06,11.2,29.25,15.55.92.4,1.84.84,2.69,1.39,7.51,4.86,10.55,12.17,8.76,20.93-.98,4.81-2.91,9.25-5.29,13.51-4.01,7.16-8.95,13.67-14.52,19.66-5.41,5.82-10.94,11.55-16.65,17.09-3.18,3.09-6.7,5.86-10.27,8.52-9.69,7.22-19.88,13.71-30.2,20-10.14,6.18-20.43,12.1-30.57,18.27-20.26,12.34-38.02,27.7-54.07,45.11-3.52,3.82-6.99,7.69-10.5,11.51-.62.67-1.36,1.23-2.05,1.83-.2-.09-.39-.19-.59-.28.05-.84,0-1.7.18-2.5.72-3.23,1.48-6.44,2.28-9.65.82-3.27,1.85-6.5,2.53-9.8,1.26-6.11-1.55-9.75-7.08-10.42-1.78-.22-3.62,0-5.43.03-1.24.02-2.07.64-2.85,1.61-12.78,15.79-25.6,31.54-38.38,47.33-2.46,3.04-5.01,6.04-7.15,9.3-7.81,11.91-14.73,24.35-20.97,37.15-9.84,20.17-17.91,41.01-23.77,62.69-1.3,4.81-2.7,9.66-3.31,14.58-1.4,11.32-1.91,22.71-1.59,34.13.29,10.33,1.1,20.6,2.6,30.83,2.26,15.39,5.94,30.42,11.14,45.08,4.36,12.3,10.05,23.94,16.42,35.35,10.07,18.04,23,33.56,38.76,46.8,15.86,13.33,33.45,23.89,52.28,32.43,8.97,4.07,18.15,7.62,27.59,10.46.82.25,1.74.53,2.55.39,2.07-.36,4.04-1.09,5.72-2.42,1.99-1.57,3-3.66,2.91-6.17-.07-1.97-.66-3.83-1.59-5.6-1.35-2.56-2.66-5.15-3.88-7.78-1.05-2.26-1.71-4.74-2.99-6.85-2.35-3.91-4.16-8.02-5.51-12.35-4.16-13.4-6.16-27.22-7.72-41.1-.53-4.76-.97-9.53-1.33-14.3-.31-4.1-.49-8.21-.64-12.32-.05-1.41.24-2.82.26-4.24.12-8.11,1.02-16.16,2.26-24.16,2.19-14.1,5.63-27.89,10.44-41.35,4.23-11.82,9.69-22.99,16.76-33.37,7.16-10.52,15.36-20.18,24.16-29.35,11.42-11.91,23.78-22.77,36.69-33.01,9.57-7.59,19.42-14.82,29.63-21.55.57-.38,1.18-.71,1.85-1.11.07.43.14.57.11.68-.28.97-.55,1.95-.88,2.9-5.65,16.35-8.38,33.15-8.04,50.47.17,8.94,1.09,17.76,3,26.49.81,3.67,1.34,7.38,2.9,10.89,6.35,14.25,13.68,27.99,21.4,41.53,3.55,6.22,6.89,12.52,9.47,19.21,5.82,15.1,8.64,30.76,8.15,46.93-.34,11.34-2.7,22.35-6.83,32.93-7.13,18.29-18.42,33.28-35.14,43.97-3.33,2.13-5.86,5.19-7.41,8.91-1.44,3.46-.78,6.48,1.97,9.02,2.53,2.34,5.27,3.47,8.97,2.8,21.52-3.88,42.85-8.53,63.77-14.97,20.1-6.19,39.63-13.78,57.97-24.19,14.47-8.2,27.82-17.85,38.89-30.41,6.65-7.55,12.17-15.82,15.82-25.26,2.23-5.76,3.83-11.67,3.84-17.91,0-.53.1-1.07.2-1.6.77-4.11,1.61-8.21,2.33-12.33,1.48-8.46,2.04-17.01,2.14-25.58.06-5.59-.35-11.18-.63-16.77-.37-7.22-1.42-14.36-2.69-21.47Z"/>
+<path  d="M1022.41,337.04c-9.7,4.39-21.37,6.58-35,6.58-11.78,0-22.35-1.96-31.71-5.89-9.36-3.93-17.39-9.53-24.08-16.81-6.7-7.28-11.84-16-15.42-26.16-3.58-10.16-5.37-21.37-5.37-33.62,0-11.55,1.96-22.23,5.89-32.05,3.93-9.82,9.3-18.42,16.11-25.82,6.81-7.39,14.67-13.11,23.56-17.15,8.89-4.04,18.19-6.06,27.9-6.06,12.48,0,23.5,2.37,33.09,7.1,9.58,4.74,17.27,9.3,23.04,13.69l19.75-47.48c-8.32-5.31-19.06-10.28-32.23-14.9-13.17-4.62-28.3-6.93-45.4-6.93-18.49,0-35.35,3.24-50.59,9.7-15.25,6.47-28.36,15.59-39.33,27.38-10.98,11.78-19.41,25.76-25.3,41.93-5.89,16.17-8.84,33.96-8.84,53.37,0,17.33,2.89,33.62,8.66,48.86,5.77,15.25,14.15,28.76,25.12,40.54,10.97,11.78,24.37,21.09,40.2,27.9,15.82,6.82,33.79,10.45,53.89,10.92,13.17.23,25.18-1.16,36.04-4.16,10.86-3,20.04-6.47,27.55-10.4,7.5-3.93,12.65-7.04,15.42-9.36l-20.79-45.05c-5.08,4.85-12.48,9.48-22.18,13.86Z"/>
+<polygon  points="1279.89 237.23 1165.88 237.23 1165.88 134.31 1115.63 134.31 1115.63 389.37 1165.88 389.37 1165.88 285.75 1279.89 285.75 1279.89 389.37 1330.14 389.37 1330.14 134.31 1279.89 134.31 1279.89 237.23"/>
+<path  d="M1482.27,124.26l-115.05,265.11h49.56l20.78-49.9h84.66l19.66,49.9h58.22l-115.05-265.11h-2.77ZM1455.16,297.19l25.89-62.18,24.5,62.18h-50.4Z"/>
+<polygon  points="1685.69 275.2 1765.74 385.9 1766.44 385.9 1849.61 267.66 1849.61 389.37 1899.86 389.37 1899.86 123.91 1899.16 123.91 1766.9 307.39 1637.52 123.91 1637.18 123.91 1637.18 389.37 1685.69 389.37 1685.69 275.2"/>
+<path  d="M2169.81,389.37l-115.05-265.11h-2.77l-115.05,265.11h49.56l20.78-49.9h84.66l19.66,49.9h58.22ZM2024.88,297.19l25.89-62.18,24.5,62.18h-50.4Z"/>
+<path  d="M1022.41,625.83c-9.7,4.39-21.37,6.58-35,6.58-11.78,0-22.35-1.96-31.71-5.89-9.36-3.93-17.39-9.53-24.08-16.81-6.7-7.28-11.84-16-15.42-26.16-3.58-10.16-5.37-21.37-5.37-33.62,0-11.55,1.96-22.23,5.89-32.05,3.93-9.82,9.3-18.42,16.11-25.82,6.81-7.39,14.67-13.11,23.56-17.15,8.89-4.04,18.19-6.06,27.9-6.06,12.48,0,23.5,2.37,33.09,7.1,9.58,4.74,17.27,9.3,23.04,13.69l19.75-47.48c-8.32-5.31-19.06-10.28-32.23-14.9-13.17-4.62-28.3-6.93-45.4-6.93-18.49,0-35.35,3.24-50.59,9.7-15.25,6.47-28.36,15.59-39.33,27.38-10.98,11.78-19.41,25.76-25.3,41.93-5.89,16.17-8.84,33.96-8.84,53.37,0,17.33,2.89,33.62,8.66,48.86,5.77,15.25,14.15,28.76,25.12,40.54,10.97,11.78,24.37,21.09,40.2,27.9,15.82,6.82,33.79,10.45,53.89,10.92,13.17.23,25.18-1.16,36.04-4.16,10.86-3,20.04-6.47,27.55-10.4,7.5-3.93,12.65-7.04,15.42-9.36l-20.79-45.05c-5.08,4.85-12.48,9.48-22.18,13.86Z"/>
+<polygon  points="1279.89 526.02 1165.88 526.02 1165.88 423.1 1115.63 423.1 1115.63 678.15 1165.88 678.15 1165.88 574.54 1279.89 574.54 1279.89 678.15 1330.14 678.15 1330.14 423.1 1279.89 423.1 1279.89 526.02"/>
+<path  d="M1547.77,583.89c0,8.09-2.37,15.83-7.1,23.22-4.74,7.4-11.15,13.4-19.23,18.02-8.09,4.62-17.33,6.93-27.72,6.93-9.48,0-18.19-2.31-26.16-6.93-7.97-4.62-14.38-10.62-19.23-18.02-4.85-7.39-7.28-15.13-7.28-23.22v-160.8h-50.25v161.84c0,18.71,4.62,35.29,13.86,49.73,9.24,14.44,21.66,25.76,37.25,33.96,15.59,8.2,32.86,12.3,51.81,12.3s36.61-4.1,52.33-12.3c15.71-8.2,28.18-19.52,37.43-33.96,9.24-14.44,13.86-31.02,13.86-49.73v-161.84h-49.56v160.8Z"/>
+<path  d="M1815.13,568.65c7.04-8.54,12.13-18.02,15.25-28.42,3.12-10.4,4.68-20.79,4.68-31.19,0-13.17-2.2-25.01-6.58-35.52-4.39-10.51-10.8-19.52-19.23-27.03-8.44-7.5-18.89-13.28-31.36-17.33-12.48-4.04-26.68-6.06-42.62-6.06h-77.28v255.06h50.25v-81.09h33.46l53.87,81.09h58.57l-59.4-92.69c8.15-4.61,14.96-10.2,20.41-16.82ZM1708.22,471.61h36.04c8.78,0,15.77,1.5,20.97,4.5,5.2,3,9.06,6.7,11.61,11.09,2.54,4.39,4.21,8.72,5.03,13,.81,4.28,1.21,7.8,1.21,10.57,0,3.7-.64,7.68-1.91,11.96-1.27,4.28-3.35,8.38-6.24,12.3-2.89,3.93-6.88,7.16-11.96,9.7-5.08,2.54-11.44,3.81-19.06,3.81h-35.69v-76.93Z"/>
+<path  d="M2035.35,625.83c-9.7,4.39-21.37,6.58-35,6.58-11.78,0-22.35-1.96-31.71-5.89-9.36-3.93-17.39-9.53-24.08-16.81-6.7-7.28-11.84-16-15.42-26.16-3.58-10.16-5.37-21.37-5.37-33.62,0-11.55,1.96-22.23,5.89-32.05,3.93-9.82,9.3-18.42,16.11-25.82,6.81-7.39,14.67-13.11,23.56-17.15,8.89-4.04,18.19-6.06,27.9-6.06,12.48,0,23.5,2.37,33.09,7.1,9.58,4.74,17.27,9.3,23.04,13.69l19.75-47.48c-8.32-5.31-19.06-10.28-32.23-14.9-13.17-4.62-28.3-6.93-45.4-6.93-18.49,0-35.35,3.24-50.59,9.7-15.25,6.47-28.36,15.59-39.33,27.38-10.98,11.78-19.41,25.76-25.3,41.93-5.89,16.17-8.84,33.96-8.84,53.37,0,17.33,2.89,33.62,8.66,48.86,5.77,15.25,14.15,28.76,25.12,40.54,10.97,11.78,24.37,21.09,40.2,27.9,15.82,6.82,33.79,10.45,53.89,10.92,13.17.23,25.18-1.16,36.04-4.16,10.86-3,20.04-6.47,27.55-10.4,7.5-3.93,12.65-7.04,15.42-9.36l-20.79-45.05c-5.08,4.85-12.48,9.48-22.18,13.86Z"/>
+<polygon  points="2292.83 526.02 2178.82 526.02 2178.82 423.1 2128.57 423.1 2128.57 678.15 2178.82 678.15 2178.82 574.54 2292.83 574.54 2292.83 678.15 2343.08 678.15 2343.08 423.1 2292.83 423.1 2292.83 526.02"/>
+<path  d="M2351.97,165.88c-.05-.73-.04-1.46-.07-2.19-.03-.69-.07-1.38-.13-2.07-.14-1.43-.31-2.86-.55-4.28-.43-2.59-1.04-5.13-1.83-7.63-.56-1.79-1.22-3.54-1.95-5.26-.78-1.82-1.65-3.59-2.62-5.32-.99-1.77-2.08-3.48-3.25-5.13-1.5-2.12-3.14-4.12-4.92-6-.89-.94-1.83-1.83-2.76-2.73-1.25-1.2-2.58-2.29-3.95-3.35-3.22-2.47-6.67-4.58-10.35-6.32-3.33-1.57-6.79-2.81-10.36-3.71-2.96-.74-5.95-1.25-8.99-1.5-1.33-.11-2.66-.15-3.99-.19-2.07-.06-4.14.03-6.21.22-2.01.18-4,.48-5.97.87-5.24,1.05-10.24,2.81-14.98,5.28-5.87,3.06-11.05,7.02-15.53,11.88-3.77,4.09-6.88,8.64-9.31,13.64-1.77,3.64-3.12,7.42-4.06,11.35-.7,2.9-1.17,5.85-1.38,8.83-.11,1.44-.14,2.89-.19,4.12.04,1.21.07,2.2.11,3.18.05,1.42.19,2.83.37,4.24.22,1.72.52,3.43.9,5.12,1.07,4.77,2.73,9.32,4.99,13.65,2.92,5.6,6.69,10.58,11.28,14.92,3.9,3.69,8.23,6.77,13,9.23,3.44,1.77,7.02,3.18,10.74,4.22,2.1.58,4.22,1.06,6.38,1.38,1.36.2,2.72.36,4.08.48,1.25.11,2.51.17,3.76.21.92.03,1.84.01,2.76-.02,1.19-.05,2.38-.1,3.56-.2,1.75-.15,3.49-.4,5.21-.72,3.68-.68,7.26-1.72,10.73-3.11,4.77-1.92,9.21-4.44,13.3-7.56,1.97-1.5,3.83-3.13,5.59-4.88.8-.79,1.56-1.62,2.31-2.45,1.73-1.91,3.3-3.95,4.74-6.08,1.55-2.3,2.92-4.71,4.12-7.22.9-1.89,1.7-3.82,2.38-5.8,1.07-3.1,1.86-6.27,2.38-9.51.35-2.16.57-4.34.65-6.52.04-1.03.11-2.07.04-3.1ZM2342.65,172.19c-.87,7.31-3.31,14.04-7.31,20.21-1.65,2.54-3.53,4.9-5.64,7.08-3.7,3.84-7.93,6.97-12.68,9.4-3.95,2.02-8.11,3.46-12.46,4.31-1.85.36-3.71.61-5.58.75-1.6.12-3.2.18-4.8.13-5.72-.15-11.25-1.26-16.58-3.38-4.37-1.74-8.39-4.09-12.07-7.02-1.74-1.38-3.37-2.88-4.89-4.49-1.75-1.85-3.35-3.82-4.78-5.93-1.29-1.89-2.44-3.86-3.45-5.91-1.35-2.76-2.41-5.62-3.2-8.59-.5-1.89-.89-3.81-1.14-5.75-.14-1.09-.22-2.19-.32-3.29-.12-1.44-.13-2.88-.1-4.31.02-.87.09-1.74.15-2.61.13-1.96.42-3.89.82-5.81.67-3.21,1.66-6.33,2.98-9.33,1.12-2.54,2.44-4.96,3.98-7.26,1.27-1.9,2.67-3.7,4.2-5.4,3.76-4.18,8.12-7.59,13.08-10.24,3.8-2.03,7.8-3.5,12-4.44,1.68-.37,3.37-.65,5.08-.84,2.42-.27,4.84-.36,7.27-.26,6.37.26,12.46,1.71,18.24,4.41,4.61,2.15,8.78,4.96,12.49,8.44,3.82,3.58,6.97,7.67,9.45,12.29,2.19,4.07,3.73,8.38,4.65,12.91.29,1.44.51,2.89.66,4.35.18,1.67.27,3.5.27,5.29-.01,1.62-.11,3.47-.33,5.31Z"/>
+<path  d="M2309.26,173.73c-1.53-1.64-3.46-3.14-5.81-4.51,4.71-.68,8.26-2.34,10.63-4.97,2.37-2.63,3.55-5.95,3.55-9.98,0-3.18-.78-6-2.35-8.46-1.56-2.47-3.65-4.18-6.25-5.15-2.6-.96-6.77-1.45-12.51-1.45h-22.83v53.72h10.85v-22.42h2.2c2.49,0,4.31.2,5.46.6,1.15.4,2.24,1.15,3.26,2.24,1.03,1.09,2.93,3.72,5.72,7.9l7.84,11.69h12.97l-6.56-10.48c-2.59-4.18-4.65-7.08-6.17-8.72ZM2292.57,161.94h-8.02v-13.63h8.46c4.4,0,7.04.06,7.91.18,1.76.29,3.12,1,4.09,2.11.96,1.11,1.45,2.57,1.45,4.38,0,1.61-.37,2.96-1.1,4.03-.73,1.08-1.75,1.83-3.04,2.27-1.29.44-4.54.66-9.75.66Z"/>
+</symbol></svg>
+
+<p class="boot" id="boot" role="status">Carregando…</p>
+
+<!-- ===== entrada: e-mail e código ===== -->
+<div class="login" id="login" hidden>
+  <button class="ibtn lg-theme" data-tema aria-label="Alternar tema" title="Alternar tema"></button>
+  <div class="lg-card">
+    <div class="clogo"><svg role="img" aria-label="Chama Church" viewBox="0 0 2376 793.8"><use href="#logo-chama"/></svg></div>
+    <div id="lgBody"></div>
+  </div>
+</div>
+
+<!-- ===== painel ===== -->
+<div class="app" id="app" hidden>
+<aside class="side" aria-label="Menu do Criativo">
+  <div class="brand"><div class="clogo"><svg role="img" aria-label="Chama Church" viewBox="0 0 2376 793.8"><use href="#logo-chama"/></svg></div><div class="bt"><b>Criativo</b><small>Painel de materiais</small></div></div>
+  <div class="sec sec-row"><span>Quadros</span><button class="mini" data-per="hoje">Hoje</button></div>
+  <nav id="perNav" aria-label="Quadros de cada mês"></nav>
+  <nav id="nav" class="side-vistas" aria-label="Calendário e campanhas"></nav>
+  <div class="sec sec-row"><span>Meu time</span><button class="mini" data-acao="equipe" id="bTime">Ver</button></div>
+  <nav id="timeNav" aria-label="Meu time"></nav>
+  <div class="side-user" id="sideUser"></div>
+</aside>
+
+<main class="main">
+  <div class="top">
+    <div class="crumb" id="crumb"></div>
+    <span class="sp"></span>
+    <button class="avs-btn" data-acao="equipe" aria-label="Meu time" title="Meu time"><span class="avs" id="avs"></span></button>
+    <div class="rel"><button class="ibtn" id="bAv" aria-label="Avisos" title="Avisos"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><i class="dot" id="avDot" hidden></i></button><div class="pop" id="pAv" hidden style="right:0;top:46px;width:min(340px,86vw)"></div></div>
+    <button class="ibtn" data-tema aria-label="Alternar tema" title="Alternar tema"></button>
+    <div class="rel"><button class="ibtn" id="bMore" aria-label="Mais ações" title="Mais ações"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button>
+      <div class="pop" id="pMore" hidden style="right:0;top:46px"></div></div>
+    <button class="cta" id="bNew"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span class="lbl">Novo material</span></button>
+  </div>
+
+  <h1 id="h1">Materiais</h1>
+  <p class="sub" id="sub"></p>
+
+  <!-- semanas do mês que está na tela -->
+  <div class="wkbar" id="wkBar" hidden></div>
+  <!-- no celular a lateral some: o período é escolhido aqui -->
+  <div class="perbar" id="perBar"></div>
+
+  <div class="seg" id="seg" role="tablist" aria-label="Campanhas"></div>
+  <div class="tools">
+    <label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" type="search" placeholder="Buscar material, formato, nota ou pessoa" aria-label="Buscar"></label>
+    <div class="views" id="views"><button data-v="board" class="on">Quadro</button><button data-v="camp">Campanhas</button><button data-v="list">Lista</button><button data-v="cal">Calendário</button></div>
+  </div>
+  <div class="chips" id="chips"></div>
+
+  <section id="vBoard"><div class="board" id="board"></div></section>
+  <section id="vList" hidden><div class="tbl" id="tbl"></div></section>
+  <section id="vCal" hidden>
+    <div class="wk-nav" id="calNav"><button class="pbtn" id="cPrev">← Anterior</button><b id="cTitle"></b><button class="pbtn" id="cNext">Próxima →</button><button class="pbtn" data-per="hoje">Hoje</button></div>
+    <div id="cal"></div>
+    <div class="nodate" id="nodate"></div>
+  </section>
+</main>
+</div>
+
+<!-- ===== janelas ===== -->
+<dialog id="dlg">
+  <form class="mform" id="form" method="dialog">
+    <h2 id="mTitle">Material</h2>
+    <p class="trava" id="mTrava" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Cartão fechado: você pode ver tudo, mas só quem edita o quadro altera.</p>
+    <fieldset class="campos" id="mCampos">
+    <div class="fld"><label for="fT">Material</label><input id="fT" required maxlength="140"></div>
+    <div class="grid2">
+      <div class="fld"><label for="fC">Campanha</label><select id="fC"></select></div>
+      <div class="fld"><label for="fS">Andamento</label><select id="fS"></select></div>
+      <div class="fld"><label for="fF">Formato</label><input id="fF" maxlength="80" placeholder="Carrossel, Reel, Telão…"></div>
+      <div class="fld"><label for="fL">Linha editorial</label><input id="fL" maxlength="80"></div>
+      <!-- data e horário: caixas próprias, com o visual do Criativo (as do navegador não aceitam estilo) -->
+      <div class="fld pk"><label for="fDb">Data</label><input id="fD" type="hidden"><button type="button" class="pkbtn" id="fDb" aria-haspopup="dialog" aria-expanded="false"><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></button><div class="pkpop" id="fDp" role="dialog" aria-label="Escolher a data" hidden></div></div>
+      <div class="fld pk"><label for="fHb">Horário</label><input id="fH" type="hidden"><button type="button" class="pkbtn" id="fHb" aria-haspopup="dialog" aria-expanded="false"><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button><div class="pkpop hora" id="fHp" role="dialog" aria-label="Escolher o horário" hidden></div></div>
+      <div class="fld"><label for="fP">Prioridade</label><select id="fP"><option value="">Normal</option><option value="alta">Alta</option><option value="media">Média</option></select></div>
+      <div class="fld"><label for="fO">Quem decide ou produz</label><input id="fO" maxlength="80"></div>
+    </div>
+    <div class="fld"><span class="lbl" id="fMl">Responsáveis da equipe</span><div class="mpick" id="fM" role="group" aria-labelledby="fMl"></div></div>
+    <div class="fld"><label for="fK">Link da arte (Drive)</label><input id="fK" type="url" placeholder="https://drive.google.com/…"><a class="lk abrir" id="mAbrir" target="_blank" rel="noopener" data-stop="1" hidden>Abrir arte ↗</a></div>
+    <div class="fld"><label for="fN">Notas</label><textarea id="fN" maxlength="900"></textarea></div>
+    </fieldset>
+    <p class="minfo" id="mInfo"></p>
+    <div class="mact">
+      <button type="button" class="del" id="mDel">Excluir</button>
+      <button type="button" class="b2" id="mNo" data-fechar>Cancelar</button>
+      <button type="submit" class="b1" id="mOk">Salvar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dAsk"><form class="mform" method="dialog"><h2 id="aMsg">Confirmar?</h2><p class="dsub" id="aSub"></p><div class="mact"><button type="button" class="b2" id="aNo">Cancelar</button><button type="button" class="b1" id="aYes">Confirmar</button></div></form></dialog>
+
+<dialog id="dImp"><form class="mform" method="dialog"><h2>Importar dados</h2><p class="dsub">Troca todos os materiais do time pelo conteúdo colado. Só para administradores.</p><div class="fld"><label for="iTxt">Cole o conteúdo copiado em “Copiar dados”</label><textarea id="iTxt" style="min-height:160px"></textarea></div><div class="mact"><button type="button" class="b2" data-fechar>Cancelar</button><button type="button" class="b1" id="iYes">Importar</button></div></form></dialog>
+
+<dialog id="dEq" class="wide"><div class="mform">
+  <div class="dhead"><h2>Meu time</h2><button type="button" class="xbtn" data-fechar aria-label="Fechar">×</button></div>
+  <div id="eqBody"></div>
+</div></dialog>
+
+<dialog id="dCamp" class="wide"><div class="mform">
+  <div class="dhead"><h2 id="cpTitle">Campanhas</h2><button type="button" class="xbtn" data-fechar aria-label="Fechar">×</button></div>
+  <div id="cpBody"></div>
+</div></dialog>
+
+<dialog id="dAviso"><form class="mform" id="avForm" method="dialog">
+  <h2 id="avTitle">Aviso</h2>
+  <div class="fld"><label for="avT">Título</label><input id="avT" required maxlength="80"></div>
+  <div class="fld"><label for="avX">Texto</label><textarea id="avX" maxlength="400"></textarea></div>
+  <div class="mact"><button type="button" class="del" id="avDel">Excluir</button><button type="button" class="b2" data-fechar>Cancelar</button><button type="submit" class="b1">Salvar</button></div>
+</form></dialog>
+
+<dialog id="dNome"><form class="mform" id="nmForm" method="dialog">
+  <h2>Seu nome</h2>
+  <p class="dsub">É como você aparece para o time nos cartões e na equipe.</p>
+  <div class="fld"><label for="nmN">Nome</label><input id="nmN" required minlength="2" maxlength="80" autocomplete="name"></div>
+  <div class="mact"><button type="button" class="b2" id="nmNo" data-fechar>Cancelar</button><button type="submit" class="b1">Salvar</button></div>
+</form></dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="sync" id="sync" role="status" hidden></div>
+
+<script src="../js/config.js?v=20261124h"></script>
+<script src="criativo.js?v=20261208c"></script>
+</body>
+</html>

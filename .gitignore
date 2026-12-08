@@ -13,3 +13,8 @@ assets/img/2páscoa2023-60.jpg
 assets/img/pastores.jpg
 assets/img/Culto da Família - Youtube.png
 assets/img/Culto da Família - Youtube Grande.jpeg
+
+# Criativo: o pacote original do painel e a carga inicial dos cartões têm links do Drive e o planejamento do time.
+# Os dados moram no banco; estes arquivos ficam só no computador.
+pacote-leo/
+supabase/criativo-dados.sql

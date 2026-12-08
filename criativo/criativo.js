@@ -1,0 +1,1403 @@
+/* =========================================================
+   Chama Church: Criativo (chamachurch.com.br/criativo)
+   Painel de materiais do time criativo, feito a partir do painel do José
+   (quadro, lista e semana). Aqui entram: a entrada por código no e-mail, a equipe
+   (quem tem acesso e quem cuida de cada cartão), a organização por ano, mês e semana
+   e os dados guardados no Supabase (funções criativo_* em supabase/criativo.sql).
+   ========================================================= */
+(() => {
+  'use strict';
+
+  const CFG = window.CHAMA_CONFIG || {};
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const STATUS = [
+    { k: 'ideia', n: 'A definir', c: '#8d958e' },
+    { k: 'plan', n: 'Planejado', c: '#5C9338' },
+    { k: 'cria', n: 'Em criação', c: '#FFB400' },
+    { k: 'apr', n: 'Em aprovação', c: '#F04D23' },
+    { k: 'ajuste', n: 'Com ajuste', c: '#b8340f' },
+    { k: 'ok', n: 'Aprovado', c: '#0B6840' },
+    { k: 'pub', n: 'Publicado', c: '#1f2a24' },
+  ];
+  const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+  const MES3 = MESES.map((m) => m.slice(0, 3));
+  const DOW = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+  const CORES = ['#0B6840', '#F04D23', '#b58900', '#5C9338', '#4a5a6a', '#7a4fa3', '#1f6f8b', '#b8340f'];
+  const SEM_CAMP = { id: '', n: 'Sem campanha', c: '#8d958e', d: '' };
+  const TIPOS = ['campanha', 'aviso', 'cartao'];
+
+  /* ---------- o que fica guardado no navegador ---------- */
+  const SKEY = 'chama-criativo-sessao'; // { token, email }
+  const UKEY = 'chama-criativo-ui';     // { view, sd }
+  const TKEY = 'chama-criativo-tema';
+  const AKEY = 'chama-criativo-avisos'; // avisos já vistos
+  const ler = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
+  const gravar = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* sem storage */ } };
+
+  /* ---------- conversa com o banco ---------- */
+  const API = String(CFG.supabaseUrl || '').replace(/\/$/, '') + '/rest/v1';
+  const HEAD = { apikey: CFG.supabaseKey, 'Content-Type': 'application/json' };
+  async function rpc(nome, corpo) {
+    const r = await fetch(`${API}/rpc/${nome}`, { method: 'POST', headers: HEAD, body: JSON.stringify(corpo) });
+    if (!r.ok) throw new Error(`rpc ${nome}: ${r.status}`);
+    return r.json();
+  }
+
+  /* ---------- datas ---------- */
+  const p2 = (n) => (n < 10 ? '0' : '') + n;
+  const iso = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+  const dia = (s) => { const p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); };
+  const mais = (d, n) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() + n); return x; };
+  const segunda = (d) => mais(d, -((d.getDay() + 6) % 7));
+  const fmt = (s) => { if (!s) return ''; const p = s.split('-'); return `${p[2]}/${p[1]}`; };
+  const quando = (ts) => { const d = new Date(ts); return isNaN(d) ? '' : `${p2(d.getDate())}/${p2(d.getMonth() + 1)} às ${p2(d.getHours())}:${p2(d.getMinutes())}`; };
+  // semanas (segunda a domingo) que tocam o mês
+  function semanas(y, m) {
+    const out = [], fim = new Date(y, m + 1, 0);
+    for (let s = segunda(new Date(y, m, 1)); s <= fim; s = mais(s, 7)) out.push({ n: out.length + 1, a: iso(s), b: iso(mais(s, 6)) });
+    return out;
+  }
+
+  /* ---------- estado ---------- */
+  let sess = ler(SKEY);
+  let eu = null, equipe = [], cards = [], camps = [], avisos = [];
+  let rev = null, carregado = false;
+  const synced = { cartao: new Map(), campanha: new Map(), aviso: new Map() }; // id -> { k: conteúdo, v: versão no banco }
+  const meta = new Map(); // id do cartão -> { em, por }
+  const col = { cartao: () => cards, campanha: () => camps, aviso: () => avisos };
+
+  const ui = ler(UKEY) || {};
+  let view = ['board', 'camp', 'list', 'cal'].includes(ui.view) ? ui.view : 'board';
+  let comSemData = ui.semData === true; // junta os cartões sem data aos do período (desligado: eles ficam só em "Sem data")
+  let filt = '', q = '', fPrio = false, fFlag = false, fQuem = ''; // fQuem: só os materiais de uma pessoa do time
+  let gradeAberta = false; // lateral: grade com os 12 meses
+  let hoje = iso(new Date());
+  let dragId = null, renderPend = false, editId = null, orig = null, avisoId = null, campEdit = null;
+  const sort = { k: 'd', dir: 1 };
+  // período na tela: t = 'ano' | 'mes' | 'sem' | 'semdata'; w = segunda-feira da semana
+  let per = mesAtual();
+
+  function mesAtual() { const d = new Date(); return { t: 'mes', y: d.getFullYear(), m: d.getMonth(), w: null }; }
+  function semanaDeHoje() { const d = new Date(); return { t: 'sem', y: d.getFullYear(), m: d.getMonth(), w: iso(segunda(d)) }; }
+
+  /* ---------- utilidades ---------- */
+  const canon = (o) => JSON.stringify(o, Object.keys(o).sort());
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const cor = (c) => (/^#[0-9a-fA-F]{3,8}$/.test(c || '') ? c : '#8d958e');
+  const campOf = (k) => camps.find((x) => x.id === k) || SEM_CAMP;
+  const stIdx = (k) => { const i = STATUS.findIndex((s) => s.k === k); return i < 0 ? 0 : i; };
+  const stOf = (k) => STATUS[stIdx(k)];
+  const find = (id) => cards.find((c) => c.id === id) || null;
+  const novoId = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  const porOrdem = (a, b) => (a.ord || 0) - (b.ord || 0) || String(a.id).localeCompare(String(b.id));
+  const sortCards = (a, b) => { const da = a.d || '9999', db = b.d || '9999'; if (da !== db) return da < db ? -1 : 1; return (a.h || '99') < (b.h || '99') ? -1 : 1; };
+  const admin = () => !!eu && eu.papel === 'admin';
+  // quem só vê (leitor) abre os cartões, mas não cria, não altera e não move
+  const edita = () => !!eu && (eu.papel === 'admin' || eu.papel === 'editor');
+  const PAPEL = { admin: 'Admin', editor: 'Edita', leitor: 'Só vê' };
+  const PAPEL_TXT = { leitor: 'Só vê: abre os cartões, sem alterar', editor: 'Edita: cria, altera e move materiais', admin: 'Admin: também cuida do time, das campanhas e dos avisos' };
+  const papelDe = (p) => PAPEL[p && p.papel] || PAPEL.leitor;
+
+  function toast(m, longo) {
+    const t = $('toast'); t.textContent = m; t.className = 'toast on';
+    clearTimeout(toast.h); toast.h = setTimeout(() => { t.className = 'toast'; }, longo ? 6000 : 2400);
+  }
+  // só aparece quando há problema (sem conexão ou servidor sem resposta)
+  function setSync(k) {
+    const m = { err: 'Sem conexão. Tentando salvar de novo…', slow: 'Sem resposta do servidor. Os dados podem estar desatualizados.' };
+    const e = $('sync'); e.textContent = m[k] || ''; e.setAttribute('data-k', k); e.hidden = !m[k];
+  }
+  function abrir(d) { if (!d.open) d.showModal(); }
+  function fecharJanelas() { document.querySelectorAll('dialog[open]').forEach((d) => d.close()); }
+  function ask(msg, sub, cb, rotulo) {
+    $('aMsg').textContent = msg; $('aSub').textContent = sub || ''; $('aSub').hidden = !sub;
+    $('aYes').textContent = rotulo || 'Confirmar';
+    $('aYes').onclick = () => { $('dAsk').close(); cb(); };
+    $('aNo').onclick = () => $('dAsk').close();
+    abrir($('dAsk'));
+  }
+  function copy(text, msg) {
+    const ok = () => toast(msg);
+    const fb = () => { const a = document.createElement('textarea'); a.value = text; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); ok(); } catch { toast('Não foi possível copiar'); } document.body.removeChild(a); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, fb); else fb();
+  }
+
+  /* ---------- pessoas da equipe ---------- */
+  const pessoa = (id) => equipe.find((p) => p.id === id);
+  const time = () => equipe.filter((p) => !p.pend); // quem já aceitou o convite (os que ainda esperam só o admin vê)
+  const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const nomeDe = (p) => (p && (p.nome || p.email)) || 'Sem nome';
+  function iniciais(p) {
+    const partes = String((p && (p.nome || p.email)) || '?').trim().split(/[\s@._-]+/).filter(Boolean);
+    const a = partes[0] ? partes[0][0] : '?';
+    const b = p && p.nome && partes.length > 1 ? partes[partes.length - 1][0] : '';
+    return (a + b).toUpperCase();
+  }
+  function corDe(p) { let h = 0; const s = String(p.id); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return CORES[h % CORES.length]; }
+  const avatar = (p, cls) => `<span class="av${cls ? ' ' + cls : ''}" style="--c:${corDe(p)}" title="${esc(nomeDe(p))}">${esc(iniciais(p))}</span>`;
+  const genteDe = (c) => (Array.isArray(c.m) ? c.m : []).map(pessoa).filter(Boolean);
+
+  /* =========================================================
+     Entrada: e-mail e código
+     ========================================================= */
+  const ERRO = {
+    email: 'Confira o e-mail digitado.',
+    fora_da_equipe: 'Este e-mail não está na equipe do Criativo. Peça a um administrador da equipe para te convidar.',
+    muitos_pedidos: 'Muitos pedidos de código. Tente de novo daqui a uma hora.',
+    bloqueado: 'Muitas tentativas erradas. Tente de novo em 15 minutos.',
+    muitas_tentativas: 'Muitas tentativas. Tente de novo em 15 minutos.',
+    envio: 'Não conseguimos enviar o e-mail agora. Tente de novo em instantes.',
+    rede: 'Sem conexão. Confira a internet e tente de novo.',
+    invalido: 'Código incorreto. Confira e tente de novo.',
+    expirado: 'Este código venceu. Peça um novo.',
+    permissao: 'Você não tem permissão para fazer isso. Fale com um administrador do time.',
+    ja_na_equipe: 'Este e-mail já está no time.',
+    nome: 'Escreva o nome (pelo menos 2 letras).',
+    limite: 'Chegou ao limite. Fale com quem cuida do site.',
+    ultimo_admin: 'A equipe precisa de pelo menos um administrador.',
+    voce: 'Você não pode remover a si mesmo.',
+    nao_encontrado: 'Essa pessoa não está mais na equipe.',
+  };
+  let reenviarEm = 0, relogio = null;
+
+  function mostrarLogin(email, msg) {
+    carregado = false;
+    $('boot').hidden = true; $('app').hidden = true; $('sync').hidden = true; $('login').hidden = false;
+    etapaEmail(email || '', msg || '');
+  }
+
+  function etapaEmail(email, msg) {
+    clearInterval(relogio);
+    $('lgBody').innerHTML = `<h1>Criativo</h1>
+      <p class="lg-sub">Painel de materiais do time criativo da Chama Church. Entre com o e-mail que está na equipe.</p>
+      <form id="lgF" novalidate>
+        <label for="lgE">E-mail</label>
+        <input id="lgE" type="email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" maxlength="254" value="${esc(email)}">
+        <p class="lg-msg" id="lgM" role="alert">${esc(msg)}</p>
+        <button class="b1" type="submit">Receber código</button>
+      </form>
+      <div class="lg-row"><a class="lk" href="../">Voltar ao site</a></div>`;
+    const f = $('lgF'), inp = $('lgE'), btn = f.querySelector('button');
+    inp.focus();
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const em = inp.value.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { $('lgM').textContent = ERRO.email; inp.focus(); return; }
+      btn.disabled = true; btn.textContent = 'Enviando…';
+      const r = await pedirCodigo(em);
+      if (r.ok) { etapaCodigo(em, ''); return; }
+      if (r.error === 'aguarde') { etapaCodigo(em, 'Já enviamos um código há pouco. Use o que chegou no seu e-mail.'); return; }
+      btn.disabled = false; btn.textContent = 'Receber código';
+      $('lgM').textContent = ERRO[r.error] || 'Não foi possível enviar o código. Tente de novo.';
+    });
+  }
+
+  async function pedirCodigo(email) {
+    let r;
+    try { r = (await rpc('criativo_pedir_codigo', { p_email: email })) || { ok: false, error: 'envio' }; }
+    catch { return { ok: false, error: 'rede' }; }
+    if (r.ok) reenviarEm = Date.now() + 60000;
+    else if (r.error === 'aguarde') reenviarEm = Date.now() + Math.max(1, Number(r.wait) || 60) * 1000;
+    return r;
+  }
+
+  function etapaCodigo(email, msg) {
+    clearInterval(relogio);
+    $('lgBody').innerHTML = `<h1>Digite o código</h1>
+      <p class="lg-sub">Enviamos um código de 6 números para <b>${esc(email)}</b>. Ele vale por 10 minutos.</p>
+      <form id="lgF" novalidate>
+        <label for="lgC">Código</label>
+        <input id="lgC" class="lg-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" aria-describedby="lgM">
+        <p class="lg-msg" id="lgM" role="alert">${esc(msg)}</p>
+        <button class="b1" type="submit">Entrar</button>
+      </form>
+      <div class="lg-row"><button type="button" class="lk" id="lgR">Reenviar código</button><button type="button" class="lk" id="lgT">Trocar e-mail</button></div>`;
+    const f = $('lgF'), inp = $('lgC'), btn = f.querySelector('button'), re = $('lgR');
+    let ocupado = false;
+    inp.focus();
+    const tic = () => {
+      const s = Math.ceil((reenviarEm - Date.now()) / 1000);
+      re.disabled = s > 0; re.textContent = s > 0 ? `Reenviar código (${s} s)` : 'Reenviar código';
+    };
+    tic(); relogio = setInterval(tic, 1000);
+    const enviar = async () => {
+      if (ocupado) return;
+      const cod = inp.value.replace(/\D/g, '');
+      if (cod.length !== 6) { $('lgM').textContent = 'O código tem 6 números.'; inp.focus(); return; }
+      ocupado = true; btn.disabled = true; btn.textContent = 'Conferindo…';
+      let r;
+      try { r = await rpc('criativo_entrar', { p_email: email, p_code: cod }); } catch { r = { ok: false, error: 'rede' }; }
+      if (r && r.ok && r.token) {
+        clearInterval(relogio);
+        sess = { token: r.token, email }; gravar(SKEY, sess);
+        iniciar();
+        return;
+      }
+      ocupado = false; btn.disabled = false; btn.textContent = 'Entrar';
+      const err = (r && r.error) || '';
+      if (err === 'fora_da_equipe') { etapaEmail(email, ERRO.fora_da_equipe); return; }
+      $('lgM').textContent = ERRO[err] || 'Não foi possível entrar. Tente de novo.';
+      inp.value = ''; inp.focus();
+    };
+    f.addEventListener('submit', (e) => { e.preventDefault(); enviar(); });
+    inp.addEventListener('input', () => { inp.value = inp.value.replace(/\D/g, '').slice(0, 6); if (inp.value.length === 6) enviar(); });
+    re.addEventListener('click', async () => {
+      re.disabled = true;
+      const r = await pedirCodigo(email);
+      tic();
+      $('lgM').textContent = r.ok ? 'Enviamos um código novo.' : (r.error === 'aguarde' ? 'Espere um pouco para pedir outro código.' : (ERRO[r.error] || 'Não foi possível reenviar.'));
+      if (r.error === 'fora_da_equipe') etapaEmail(email, ERRO.fora_da_equipe);
+    });
+    $('lgT').addEventListener('click', () => etapaEmail(email, ''));
+  }
+
+  // quem foi convidado entra com o e-mail e o código, mas só vê os materiais depois de aceitar
+  function mostrarConvite(c) {
+    carregado = false; clearInterval(relogio);
+    fecharJanelas();
+    $('boot').hidden = true; $('app').hidden = true; $('sync').hidden = true; $('login').hidden = false;
+    const pode = {
+      leitor: 'Você vai poder abrir e ver todos os cartões do time.',
+      editor: 'Você vai poder ver, criar e alterar os materiais do time.',
+      admin: 'Você vai poder cuidar dos materiais e também do time.',
+    }[c.papel] || '';
+    $('lgBody').innerHTML = `<h1>Você foi convidado</h1>
+      <p class="lg-sub"><b>${esc(c.de || 'A equipe da Chama Church')}</b> te convidou para o time do Criativo, o painel onde o time acompanha as artes, os vídeos e as pautas.</p>
+      <p class="lg-sub">${pode} Convite para <b>${esc(c.email || '')}</b>.</p>
+      <p class="lg-msg" id="lgM" role="alert"></p>
+      <button class="b1 lg-ok" type="button" id="cvOk">Aceitar convite</button>
+      <div class="lg-row"><button type="button" class="lk" id="cvNo">Agora não</button><a class="lk" href="../">Voltar ao site</a></div>`;
+    const ok = $('cvOk');
+    ok.focus();
+    ok.addEventListener('click', async () => {
+      ok.disabled = true; ok.textContent = 'Entrando…';
+      let r;
+      try { r = await rpc('criativo_convite_aceitar', { p_token: sess.token }); } catch { r = { ok: false, error: 'rede' }; }
+      if (r && r.ok) { iniciar(); return; }
+      if (r && r.error === 'sessao') { sessaoCaiu(); return; }
+      ok.disabled = false; ok.textContent = 'Aceitar convite';
+      $('lgM').textContent = ERRO[r && r.error] || 'Não foi possível aceitar agora. Tente de novo.';
+    });
+    $('cvNo').addEventListener('click', () => sair());
+  }
+
+  function sessaoCaiu() {
+    const email = sess && sess.email;
+    sess = email ? { email } : null; gravar(SKEY, sess);
+    sujo = false; clearTimeout(tentar);
+    fecharJanelas();
+    mostrarLogin(email, 'Sua sessão terminou. Entre de novo.');
+  }
+
+  async function sair() {
+    const t = sess && sess.token, email = sess && sess.email;
+    if (sujo || escrevendo) await flush();
+    sess = email ? { email } : null; gravar(SKEY, sess);
+    try { if (t) await rpc('criativo_sair', { p_token: t }); } catch { /* a sessão local já foi apagada */ }
+    fecharJanelas();
+    mostrarLogin(email, '');
+  }
+
+  /* =========================================================
+     Dados: ler, gravar e manter igual ao do time
+     ========================================================= */
+  let escrevendo = false, sujo = false, epoca = 0, tentar = null, fila = Promise.resolve(), pedido = 0;
+
+  // chamada depois de qualquer mudança local em cartões, campanhas ou avisos
+  function salvar() { epoca++; sujo = true; return flush(); }
+  function flush() { if (!escrevendo) fila = gravarTudo(); return fila; }
+
+  // compara o que está na tela com o que o banco já tem e manda só as diferenças
+  function pendentes() {
+    const ops = [];
+    for (const tipo of TIPOS) {
+      const mapa = synced[tipo], vivos = new Set();
+      for (const it of col[tipo]()) {
+        vivos.add(it.id);
+        const k = canon(it), s = mapa.get(it.id);
+        if (!s || s.k !== k) ops.push({ tipo, id: it.id, dados: clone(it), k, v: s ? s.v : null });
+      }
+      for (const id of mapa.keys()) if (!vivos.has(id)) ops.push({ tipo, id, apagar: true });
+    }
+    // campanha apagada vai por último: o banco não apaga campanha que ainda tem cartão
+    return ops.sort((a, b) => (a.apagar && a.tipo === 'campanha' ? 1 : 0) - (b.apagar && b.tipo === 'campanha' ? 1 : 0));
+  }
+
+  async function gravarTudo() {
+    escrevendo = true; clearTimeout(tentar);
+    const recusas = [];
+    try {
+      while (sujo && !recusas.length) {
+        sujo = false; setSync('busy');
+        for (const op of pendentes()) {
+          const r = op.apagar
+            ? await rpc('criativo_apagar', { p_token: sess.token, p_tipo: op.tipo, p_id: op.id })
+            : await rpc('criativo_salvar', { p_token: sess.token, p_tipo: op.tipo, p_id: op.id, p_dados: op.dados, p_versao: op.v });
+          if (r && r.ok) {
+            if (op.apagar) { synced[op.tipo].delete(op.id); meta.delete(op.id); }
+            else {
+              synced[op.tipo].set(op.id, { k: op.k, v: r.versao });
+              if (op.tipo === 'cartao') meta.set(op.id, { em: new Date().toISOString(), por: eu.id });
+            }
+            // só eu gravei desde a última leitura: não precisa buscar tudo de novo
+            if (r.rev != null && rev != null && r.rev === rev + 1) rev = r.rev;
+            continue;
+          }
+          if (r && r.error === 'sessao') { sessaoCaiu(); return; }
+          recusas.push({ op, erro: (r && r.error) || 'erro' });
+        }
+      }
+    } catch {
+      // sem internet: as mudanças continuam na tela e a página tenta de novo sozinha
+      sujo = true; setSync('err'); tentar = setTimeout(flush, 5000);
+      return;
+    } finally {
+      escrevendo = false;
+    }
+    if (recusas.length) {
+      // o banco recusou: vale o que está lá. Busca tudo de novo e conta o que aconteceu.
+      sujo = false;
+      await puxar(true);
+      avisarRecusa(recusas);
+      return;
+    }
+    setSync('ok');
+  }
+
+  function avisarRecusa(recusas) {
+    const r = recusas[0], nome = (r.op.dados && (r.op.dados.t || r.op.dados.n)) || 'um item';
+    const m = {
+      conflito: `Outra pessoa mudou “${nome}” ao mesmo tempo. Ficou a versão dela: confira e refaça a sua mudança se precisar.`,
+      apagado: `“${nome}” foi excluído por outra pessoa.`,
+      em_uso: 'Esta campanha ainda tem materiais. Mova ou exclua os materiais antes de excluir a campanha.',
+      permissao: ERRO.permissao,
+      dados: 'O banco não aceitou esta mudança (texto grande demais?). Voltei ao que estava salvo.',
+      limite: ERRO.limite,
+    };
+    toast(m[r.erro] || 'Não foi possível salvar esta mudança. Voltei ao que estava salvo.', true);
+  }
+
+  // forcar: busca tudo mesmo que o número de mudanças seja o mesmo
+  async function puxar(forcar) {
+    if (!sess || !sess.token) return;
+    if (!forcar && (escrevendo || sujo)) return;
+    const meu = ++pedido, e = epoca;
+    let r;
+    try { r = await rpc('criativo_dados', { p_token: sess.token, p_rev: forcar ? null : rev }); }
+    catch { if (meu === pedido) { if (carregado) setSync('slow'); else semResposta(); } return; }
+    if (meu !== pedido) return; // já saiu um pedido mais novo
+    if (!r || !r.ok) { if (r && r.error === 'sessao') sessaoCaiu(); return; }
+    if (r.convite) { mostrarConvite(r.convite); return; }
+    if (r.igual) { if (!escrevendo && !sujo) setSync('ok'); return; }
+    // algo mudou aqui enquanto a resposta vinha: fica para a próxima leitura
+    if (!forcar && (escrevendo || sujo || e !== epoca)) return;
+    aplicar(r);
+    if (!escrevendo && !sujo) setSync('ok');
+  }
+
+  function aplicar(r) {
+    rev = r.rev; eu = r.eu; equipe = Array.isArray(r.equipe) ? r.equipe : [];
+    cards = []; camps = []; avisos = []; meta.clear();
+    TIPOS.forEach((t) => synced[t].clear());
+    (r.itens || []).forEach((it) => {
+      const d = it.d;
+      if (!d || d.id !== it.id || !synced[it.tipo]) return;
+      col[it.tipo]().push(d);
+      synced[it.tipo].set(it.id, { k: canon(d), v: it.v });
+      if (it.tipo === 'cartao') meta.set(it.id, { em: it.em, por: it.por });
+    });
+    camps.sort(porOrdem); avisos.sort(porOrdem);
+    const primeira = !carregado;
+    carregado = true;
+    if (primeira) mostrarApp();
+    render();
+  }
+
+  function semResposta() {
+    $('boot').textContent = 'Sem conexão. Tentando de novo…';
+    setTimeout(() => { if (!carregado && sess && sess.token) puxar(true); }, 4000);
+  }
+
+  function iniciar() {
+    $('login').hidden = true; $('app').hidden = true; $('boot').hidden = false; $('boot').textContent = 'Carregando…';
+    rev = null; carregado = false;
+    puxar(true);
+  }
+
+  function mostrarApp() {
+    $('boot').hidden = true; $('login').hidden = true; $('app').hidden = false;
+    setSync('ok');
+    if (!eu.nome) pedirNome(true);
+  }
+
+  // recarrega depois de uma ação na equipe (antes garante que nada local ficou sem gravar)
+  async function recarregar() { if (sujo || escrevendo) await flush(); await puxar(true); }
+
+  setInterval(() => { if (carregado && !document.hidden) puxar(false); }, 15000);
+  document.addEventListener('visibilitychange', () => { if (carregado && !document.hidden) puxar(false); });
+  window.addEventListener('beforeunload', (e) => { if (sujo || escrevendo) { e.preventDefault(); e.returnValue = ''; } });
+
+  /* =========================================================
+     Período: ano, mês, semana
+     ========================================================= */
+  function faixa() {
+    if (per.t === 'ano') return [`${per.y}-01-01`, `${per.y}-12-31`];
+    if (per.t === 'mes') return [`${per.y}-${p2(per.m + 1)}-01`, iso(new Date(per.y, per.m + 1, 0))];
+    if (per.t === 'sem') return [per.w, iso(mais(dia(per.w), 6))];
+    return null;
+  }
+  // a semana escolhida, numerada dentro do mês em que está sendo vista
+  function semanaSel() {
+    const s = semanas(per.y, per.m).find((x) => x.a === per.w);
+    if (s) return s;
+    const d = dia(per.w); per.y = d.getFullYear(); per.m = d.getMonth(); // semana fora do mês: acerta o mês
+    return semanas(per.y, per.m).find((x) => x.a === per.w);
+  }
+  function hashDe(p) {
+    if (p.t === 'semdata') return '#sem-data';
+    if (p.t === 'ano') return '#' + p.y;
+    if (p.t === 'mes') return `#${p.y}/${p2(p.m + 1)}`;
+    const s = semanas(p.y, p.m).find((x) => x.a === p.w);
+    return `#${p.y}/${p2(p.m + 1)}/s${s ? s.n : 1}`;
+  }
+  function perDoHash() {
+    let h = '';
+    try { h = decodeURIComponent(location.hash.slice(1)); } catch { return null; }
+    if (h === 'sem-data') return { t: 'semdata', y: per.y, m: per.m, w: null };
+    const m = /^(\d{4})(?:\/(\d{1,2})(?:\/s(\d))?)?$/.exec(h);
+    if (!m) return null;
+    const y = +m[1];
+    if (y < 2000 || y > 2100) return null;
+    if (!m[2]) return { t: 'ano', y, m: per.m, w: null };
+    const mm = +m[2] - 1;
+    if (mm < 0 || mm > 11) return null;
+    const s = m[3] ? semanas(y, mm)[+m[3] - 1] : null;
+    return s ? { t: 'sem', y, m: mm, w: s.a } : { t: 'mes', y, m: mm, w: null };
+  }
+  function irPara(p) {
+    per = p;
+    render();
+    const h = hashDe(per);
+    if (location.hash !== h) location.hash = h; // o botão "voltar" do navegador volta ao período anterior
+  }
+  window.addEventListener('hashchange', () => {
+    const p = perDoHash();
+    if (p && hashDe(p) !== hashDe(per)) { per = p; render(); }
+  });
+  // anterior / próximo, no nível que está na tela
+  function passo(dir) {
+    if (per.t === 'ano') return irPara({ t: 'ano', y: per.y + dir, m: per.m, w: null });
+    if (per.t === 'mes') { const d = new Date(per.y, per.m + dir, 1); return irPara({ t: 'mes', y: d.getFullYear(), m: d.getMonth(), w: null }); }
+    if (per.t === 'sem') {
+      const s = mais(dia(per.w), 7 * dir), f = mais(s, 6);
+      let y = per.y, m = per.m;
+      const toca = (d) => d.getFullYear() === y && d.getMonth() === m;
+      if (!toca(s) && !toca(f)) { const r = dir > 0 ? s : f; y = r.getFullYear(); m = r.getMonth(); }
+      return irPara({ t: 'sem', y, m, w: iso(s) });
+    }
+  }
+  function tituloPer() {
+    if (per.t === 'semdata') return 'Sem data';
+    if (per.t === 'ano') return String(per.y);
+    if (per.t === 'mes') return `${MESES[per.m]} de ${per.y}`;
+    const s = semanaSel();
+    return `Semana ${s.n} · ${fmt(s.a)} a ${fmt(s.b)}`;
+  }
+  function anos() {
+    const agora = new Date().getFullYear();
+    const ys = cards.filter((c) => c.d).map((c) => +c.d.slice(0, 4)).filter((y) => y >= 2000 && y <= 2100);
+    const out = [];
+    for (let y = Math.min(agora - 1, per.y, ...ys); y <= Math.max(agora + 1, per.y, ...ys); y++) out.push(y);
+    return out;
+  }
+
+  /* ---------- filtros ---------- */
+  function base() { // tudo menos período e campanha
+    const s = q.toLowerCase();
+    return cards.filter((c) => {
+      if (s && [c.t, c.f, c.l, c.n, c.o].concat(genteDe(c).map(nomeDe)).join(' ').toLowerCase().indexOf(s) < 0) return false;
+      if (fPrio && c.p !== 'alta') return false;
+      if (fFlag && !c.flag) return false;
+      if (fQuem && !(Array.isArray(c.m) && c.m.includes(fQuem))) return false;
+      return true;
+    });
+  }
+  function noPeriodo(c) {
+    if (per.t === 'semdata') return !c.d;
+    if (!c.d) return comSemData;
+    const f = faixa();
+    return c.d >= f[0] && c.d <= f[1];
+  }
+  const daCamp = (c) => !filt || c.c === filt;
+  const visiveis = () => base().filter((c) => noPeriodo(c) && daCamp(c));
+
+  /* =========================================================
+     Desenho da tela
+     ========================================================= */
+  const ICO_CAL = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
+  const ICO_CAMP = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="7" height="16" rx="2"/><rect x="14" y="4" width="7" height="10" rx="2"/></svg>';
+  const ICO_SAIR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/></svg>';
+
+  // Lateral, como no Trello: os quadros (um por mês), o time e quem está logado.
+  function renderLado() {
+    const lista = base().filter(daCamp), datados = lista.filter((c) => c.d);
+    const y = per.y, porMes = Array(12).fill(0);
+    datados.forEach((c) => { if (+c.d.slice(0, 4) === y) porMes[+c.d.slice(5, 7) - 1]++; });
+    const noAno = porMes.reduce((a, b) => a + b, 0), semData = lista.length - datados.length;
+    const mesOn = per.t === 'mes' || per.t === 'sem';
+    const agora = new Date(), mesAgora = y === agora.getFullYear() ? agora.getMonth() : -1;
+    const noQuadro = view === 'board' || view === 'list';
+
+    // Quadros: aparecem os meses que têm material, o mês atual e o que está aberto. Os outros ficam em "Outro mês".
+    let h = `<div class="yr-step"><button data-ano="${y - 1}" aria-label="Ano anterior">‹</button>`
+      + `<button class="yr-now${per.t === 'ano' ? ' on' : ''}" data-per="ano" title="Ver o ano inteiro">${y}<span>${noAno}</span></button>`
+      + `<button data-ano="${y + 1}" aria-label="Próximo ano">›</button></div>`;
+    for (let i = 0; i < 12; i++) {
+      const aberto = mesOn && per.m === i;
+      if (!porMes[i] && i !== mesAgora && !aberto) continue;
+      h += `<button class="nv${aberto ? (noQuadro ? ' on' : ' sel') : ''}" data-quadro="${i}" title="Quadro de ${MESES[i]} de ${y}"><i style="--c:${i === mesAgora ? 'var(--accent)' : 'var(--line2)'}"></i>${MESES[i]}${i === mesAgora ? '<em>atual</em>' : ''}<span>${porMes[i]}</span></button>`;
+    }
+    h += `<button class="nv${per.t === 'semdata' ? ' on' : ''}" data-per="semdata" title="Materiais que ainda não têm data"><i style="--c:transparent"></i>Sem data<span>${semData}</span></button>`;
+    h += `<button class="nv mais" data-grade aria-expanded="${gradeAberta}">${gradeAberta ? 'Fechar os meses' : 'Outro mês'}</button>`;
+    if (gradeAberta) {
+      h += '<div class="mgrid">' + MES3.map((n, i) => {
+        const cls = [mesOn && per.m === i ? 'on' : '', porMes[i] ? '' : 'vz', i === mesAgora ? 'agora' : ''].filter(Boolean).join(' ');
+        return `<button class="${cls}" data-quadro="${i}" title="${MESES[i]} de ${y}">${n}${porMes[i] ? `<span>${porMes[i]}</span>` : ''}</button>`;
+      }).join('') + '</div>';
+    }
+    $('perNav').innerHTML = h;
+
+    // Meu time: clicar em alguém mostra só os materiais dessa pessoa
+    const maxT = 8, tm = time(), esp = equipe.length - tm.length;
+    $('timeNav').innerHTML = tm.slice(0, maxT).map((p) => `<button class="nv pes${fQuem === p.id ? ' on' : ''}" data-pessoa="${esc(p.id)}" title="Ver só os materiais de ${esc(nomeDe(p))}">${avatar(p, 'sm')}<b>${esc(nomeDe(p))}</b><span>${papelDe(p)}</span></button>`).join('')
+      + (tm.length > maxT ? `<button class="nv mais" data-acao="equipe">Ver todos (${tm.length})</button>` : '')
+      + (esp ? `<button class="nv mais" data-acao="equipe">${esp === 1 ? '1 convite esperando' : esp + ' convites esperando'}</button>` : '');
+    $('bTime').textContent = admin() ? 'Convidar' : 'Ver';
+
+    // quem está logado
+    $('sideUser').innerHTML = `<button class="su-eu" data-acao="nome" title="Mudar meu nome">${avatar(eu)}<span><b>${esc(nomeDe(eu))}</b><small>${papelDe(eu)}${eu.email ? ' · ' + esc(eu.email) : ''}</small></span></button>`
+      + `<button class="su-sair" data-acao="sair" title="Sair" aria-label="Sair">${ICO_SAIR}</button>`;
+
+    // semanas do mês aberto, em cima do quadro
+    const wk = $('wkBar');
+    if (mesOn) {
+      let w = `<button class="${per.t === 'mes' ? 'on' : ''}" data-mes="${per.m}"><div>Mês inteiro<small>${MESES[per.m]}</small></div><span>${porMes[per.m]}</span></button>`;
+      semanas(y, per.m).forEach((sm) => {
+        const n = datados.filter((c) => c.d >= sm.a && c.d <= sm.b).length, atual = sm.a <= hoje && hoje <= sm.b;
+        w += `<button class="${[per.t === 'sem' && per.w === sm.a ? 'on' : '', atual ? 'agora' : ''].filter(Boolean).join(' ')}" data-sem="${sm.a}"${atual ? ' title="Semana atual"' : ''}><div>Semana ${sm.n}<small>${fmt(sm.a)} a ${fmt(sm.b)}</small></div><span>${n}</span></button>`;
+      });
+      wk.innerHTML = w; wk.hidden = false;
+    } else { wk.innerHTML = ''; wk.hidden = true; }
+
+    // no celular: os mesmos três níveis em caixas de escolha
+    let b = `<select id="sAno" aria-label="Ano">${anos().map((a) => `<option value="${a}"${a === y ? ' selected' : ''}>${a}</option>`).join('')}</select>`
+      + `<select id="sMes" aria-label="Mês"><option value="">Ano inteiro (${noAno})</option>${MESES.map((n, i) => `<option value="${i}"${mesOn && per.m === i ? ' selected' : ''}>${n}${porMes[i] ? ` (${porMes[i]})` : ''}</option>`).join('')}</select>`;
+    b += `<select id="sSem" aria-label="Semana"${mesOn ? '' : ' disabled'}><option value="">Mês inteiro</option>`;
+    if (mesOn) semanas(y, per.m).forEach((sm) => { b += `<option value="${sm.a}"${per.t === 'sem' && per.w === sm.a ? ' selected' : ''}>Semana ${sm.n} · ${fmt(sm.a)} a ${fmt(sm.b)}</option>`; });
+    b += `</select><button class="pbtn" data-per="hoje">Hoje</button><button class="pbtn${per.t === 'semdata' ? ' on' : ''}" data-per="semdata">Sem data (${semData})</button>`;
+    $('perBar').innerHTML = b;
+  }
+
+  // abas de campanha (só as que têm material no período) e, na lateral, Calendário e Campanhas
+  function renderCamps() {
+    const b = base().filter(noPeriodo);
+    const usadas = camps.filter((cp) => cp.id === filt || b.some((c) => c.c === cp.id));
+    let sg = `<button data-camp="" class="${filt === '' ? 'on' : ''}" role="tab">Todas <span class="n">${b.length}</span></button>`;
+    usadas.forEach((cp) => {
+      const n = b.filter((c) => c.c === cp.id).length;
+      sg += `<button data-camp="${esc(cp.id)}" class="${filt === cp.id ? 'on' : ''}" role="tab" title="${esc(cp.d || '')}">${esc(cp.n)} <span class="n">${n}</span></button>`;
+    });
+    $('seg').innerHTML = sg; $('seg').hidden = view === 'camp';
+    $('nav').innerHTML = `<button class="nv ic${view === 'cal' ? ' on' : ''}" data-vista="cal" title="Calendário do período aberto">${ICO_CAL}Calendário</button>`
+      + `<button class="nv ic${view === 'camp' ? ' on' : ''}" data-vista="camp" title="Materiais do período, uma coluna por campanha">${ICO_CAMP}Campanhas<span>${usadas.length}</span></button>`;
+  }
+
+  function renderTopo() {
+    let c = '<span class="cr1">Criativo</span><span class="cr1">/</span>';
+    if (per.t === 'semdata') c += '<b>Sem data</b>';
+    else if (per.t === 'ano') c += `<b>${per.y}</b>`;
+    else {
+      c += `<button data-per="ano">${per.y}</button><span>/</span>`;
+      if (per.t === 'mes') c += `<b>${MESES[per.m]}</b>`;
+      else c += `<button data-mes="${per.m}">${MESES[per.m]}</button><span>/</span><b>Semana ${semanaSel().n}</b>`;
+    }
+    $('crumb').innerHTML = c;
+
+    const max = 5, noTime = time(), vis = noTime.slice(0, max);
+    $('avs').innerHTML = vis.map((p) => avatar(p)).join('') + (noTime.length > max ? `<span class="av mais">+${noTime.length - max}</span>` : '');
+
+    const b = base().filter(noPeriodo);
+    const apr = b.filter((x) => x.s === 'apr').length, done = b.filter((x) => x.s === 'ok' || x.s === 'pub').length;
+    const nc = new Set(b.map((x) => x.c)).size, sd = per.t === 'semdata' ? 0 : b.filter((x) => !x.d).length;
+    $('h1').textContent = tituloPer();
+    $('bNew').hidden = !edita();
+    $('sub').textContent = `${b.length} ${b.length === 1 ? 'material' : 'materiais'} em ${nc} ${nc === 1 ? 'campanha' : 'campanhas'} · ${apr} em aprovação · ${done} ${done === 1 ? 'aprovado ou publicado' : 'aprovados ou publicados'}`
+      + (sd ? ` · inclui ${sd} sem data` : '');
+  }
+
+  function renderChips() {
+    let h = '', any = false;
+    const chip = (label, val, key, conta) => { if (conta !== false) any = true; h += `<span class="fchip">${label} <b>${esc(val)}</b><button data-rm="${key}" aria-label="Remover filtro">×</button></span>`; };
+    if (filt) chip('Campanha é', campOf(filt).n, 'camp');
+    if (fPrio) chip('Prioridade é', 'alta', 'prio');
+    if (fFlag) chip('Status', 'a confirmar', 'flag');
+    if (fQuem) chip('Responsável é', eu && fQuem === eu.id ? 'eu' : nomeDe(pessoa(fQuem)), 'quem');
+    if (q) any = true;
+    if (per.t !== 'semdata' && comSemData) chip('Mostrando também', 'sem data', 'sd', false);
+    h += '<span class="rel"><button class="addf" id="bAdd">+ Adicionar filtro</button><div class="pop" id="pAdd" hidden style="left:0;top:38px"><div class="hd">Filtrar por</div>'
+      + `<button data-f="prio" class="${fPrio ? 'tick' : ''}">Prioridade alta</button>`
+      + `<button data-f="flag" class="${fFlag ? 'tick' : ''}">A confirmar</button>`
+      + `<button data-f="meus" class="${eu && fQuem === eu.id ? 'tick' : ''}">Só os meus</button>`
+      + (per.t !== 'semdata' ? `<div class="hd">Mostrar</div><button data-f="sd" class="${comSemData ? 'tick' : ''}">Materiais sem data</button>` : '')
+      + '</div></span>';
+    if (any) h += '<button class="clear" id="bClear">Limpar tudo</button>';
+    $('chips').innerHTML = h;
+  }
+
+  // modo: 'quadro' (arrasta entre etapas e tem as setas), 'camp' (arrasta para outra campanha),
+  // 'dia' (arrasta para outro dia), 'fixo'. Para quem só vê, nenhum cartão arrasta.
+  function cardHTML(c, modo) {
+    const cp = campOf(c.c), i = stIdx(c.s), st = STATUS[i], pode = edita();
+    let m = '';
+    if (modo !== 'quadro') m += `<span class="tag st"><i style="background:${st.c}"></i>${esc(st.n)}</span>`;
+    if (c.d) {
+      let cl = '', lab = fmt(c.d) + (c.h ? ' · ' + c.h : '');
+      if (c.d === hoje) { cl = ' today'; lab = 'Hoje' + (c.h ? ' · ' + c.h : ''); }
+      else if (c.d < hoje && c.s !== 'pub' && c.s !== 'ok') { cl = ' late'; lab = fmt(c.d) + ' · atrasado'; }
+      m += `<span class="tag${cl}">${esc(lab)}</span>`;
+    }
+    if (c.p === 'alta') m += '<span class="tag hi">Prioridade alta</span>';
+    if (c.p === 'media') m += '<span class="tag">Prioridade média</span>';
+    if (c.flag) m += '<span class="tag">a confirmar</span>';
+    if (c.k && /^https:\/\//.test(c.k)) m += `<a class="tag" target="_blank" rel="noopener" href="${esc(c.k)}" data-stop="1">Abrir arte ↗</a>`;
+    const sub = [c.f, c.l].filter(Boolean).join(' · '), gente = genteDe(c);
+    return `<div class="card${pode ? '' : ' ro'}" data-id="${esc(c.id)}" ${modo === 'fixo' || !pode ? '' : 'draggable="true"'} tabindex="0">`
+      + (modo === 'camp' ? '' : `<div class="cp" style="--c:${cor(cp.c)}"><i></i>${esc(cp.n)}</div>`) + `<div class="t">${esc(c.t)}</div>${sub ? `<div class="s">${esc(sub)}</div>` : ''}`
+      + (m ? `<div class="meta">${m}</div>` : '')
+      + (gente.length ? `<div class="ppl" aria-label="Responsáveis">${gente.map((p) => avatar(p, 'sm')).join('')}</div>` : '')
+      + (modo === 'quadro' && pode ? `<div class="mv"><button data-mv="-1" ${i === 0 ? 'disabled' : ''} aria-label="Etapa anterior">←</button><button data-mv="1" ${i === STATUS.length - 1 ? 'disabled' : ''} aria-label="Próxima etapa">→</button></div>` : '')
+      + '</div>';
+  }
+
+  function renderBoard() {
+    const list = visiveis(), vazio = `<div class="empty">${edita() ? 'Solte um cartão aqui' : 'Sem material'}</div>`;
+    if (view === 'camp') {
+      // uma coluna por campanha: as ativas (para receber cartões) e as arquivadas que ainda têm material no período
+      const cols = camps.filter((cp) => !cp.arq || list.some((c) => c.c === cp.id));
+      const soltos = list.filter((c) => !camps.some((cp) => cp.id === c.c)).sort(sortCards);
+      let h = cols.map((cp) => {
+        const it = list.filter((c) => c.c === cp.id).sort(sortCards);
+        return `<div class="col" data-cp="${esc(cp.id)}" style="--sc:${cor(cp.c)}"><div class="col-h"><i></i><button class="colbtn" data-campver="${esc(cp.id)}" title="Abrir o quadro só desta campanha">${esc(cp.n)}</button><span>${it.length}</span></div><div class="cards">`
+          + (it.length ? it.map((c) => cardHTML(c, 'camp')).join('') : vazio) + '</div></div>';
+      }).join('');
+      if (soltos.length) h += `<div class="col" style="--sc:${SEM_CAMP.c}"><div class="col-h"><i></i>${SEM_CAMP.n}<span>${soltos.length}</span></div><div class="cards">${soltos.map((c) => cardHTML(c, 'camp')).join('')}</div></div>`;
+      if (edita()) h += `<button class="addcol" data-acao="camps">${cols.length ? 'Gerenciar campanhas' : '+ Nova campanha'}</button>`;
+      else if (!cols.length && !soltos.length) h = '<div class="none">Nenhuma campanha por enquanto.</div>';
+      $('board').innerHTML = h;
+      return;
+    }
+    $('board').innerHTML = STATUS.map((st) => {
+      const it = list.filter((c) => stOf(c.s).k === st.k).sort(sortCards);
+      return `<div class="col" data-st="${st.k}" style="--sc:${st.c}"><div class="col-h"><i></i>${esc(st.n)}<span>${it.length}</span></div><div class="cards">`
+        + (it.length ? it.map((c) => cardHTML(c, 'quadro')).join('') : vazio) + '</div></div>';
+    }).join('');
+  }
+
+  function renderList() {
+    const list = visiveis().slice(), k = sort.k, dir = sort.dir;
+    list.sort((a, b) => {
+      let x, y;
+      if (k === 't') { x = String(a.t).toLowerCase(); y = String(b.t).toLowerCase(); }
+      else if (k === 's') { x = stIdx(a.s); y = stIdx(b.s); }
+      else if (k === 'c') { x = campOf(a.c).n; y = campOf(b.c).n; }
+      else if (k === 'p') { x = a.p === 'alta' ? 0 : a.p === 'media' ? 1 : 2; y = b.p === 'alta' ? 0 : b.p === 'media' ? 1 : 2; }
+      else { x = (a.d || '9999') + (a.h || ''); y = (b.d || '9999') + (b.h || ''); }
+      return x < y ? -dir : x > y ? dir : 0;
+    });
+    const th = (key, label) => `<button data-sort="${key}" class="${sort.k === key ? 'on' : ''}">${label}${sort.k === key ? (sort.dir > 0 ? ' ↑' : ' ↓') : ''}</button>`;
+    let h = `<div class="th">${th('t', 'Material')}${th('c', 'Campanha')}${th('s', 'Andamento')}${th('d', 'Data')}${th('p', 'Prioridade')}</div>`;
+    if (!list.length) h += '<div class="none">Nenhum material neste período com esses filtros.</div>';
+    list.forEach((c) => {
+      const cp = campOf(c.c), st = stOf(c.s);
+      let dl = 'Sem data', dc = 'dt';
+      if (c.d) {
+        dl = fmt(c.d) + (c.h ? ' · ' + c.h : '');
+        if (c.d === hoje) { dc += ' today'; dl = 'Hoje' + (c.h ? ' · ' + c.h : ''); }
+        else if (c.d < hoje && c.s !== 'pub' && c.s !== 'ok') dc += ' late';
+      }
+      const quem = genteDe(c).map(nomeDe).join(', ');
+      h += `<div class="tr" data-id="${esc(c.id)}" tabindex="0">`
+        + `<div class="a c1"><b>${esc(c.t)}</b><small>${esc([c.f, c.l, quem].filter(Boolean).join(' · '))}</small></div>`
+        + `<div class="who c2" style="--c:${cor(cp.c)}"><i>${esc(cp.n.charAt(0))}</i><span>${esc(cp.n)}</span></div>`
+        + `<div class="c3"><span class="pill" style="--sc:${st.c}"><i></i>${esc(st.n)}</span></div>`
+        + `<div class="${dc} c4">${esc(dl)}</div>`
+        + `<div class="dt c5">${c.p === 'alta' ? '<span style="color:var(--accent);font-weight:600">Alta</span>' : c.p === 'media' ? 'Média' : 'Normal'}</div></div>`;
+    });
+    h += `<div class="foot"><span>${list.length} de ${cards.length} materiais</span><span>Clique em uma linha para editar</span></div>`;
+    $('tbl').innerHTML = h;
+  }
+
+  // Calendário: muda de forma conforme o período. Ano: 12 meses. Mês: uma coluna por semana. Semana: 7 dias.
+  function renderCal() {
+    const list = visiveis(), semData = list.filter((c) => !c.d);
+    const nav = $('calNav'), cal = $('cal'), nd = $('nodate');
+    nav.hidden = per.t === 'semdata';
+    nd.innerHTML = ''; nd.removeAttribute('data-d');
+    const rot = { ano: ['← Ano anterior', 'Próximo ano →'], mes: ['← Mês anterior', 'Próximo mês →'], sem: ['← Semana anterior', 'Próxima semana →'] }[per.t];
+    if (rot) { $('cPrev').textContent = rot[0]; $('cNext').textContent = rot[1]; }
+
+    if (per.t === 'semdata') {
+      cal.innerHTML = list.length
+        ? `<div class="nodate" style="margin-top:6px"><div class="cards">${list.slice().sort(sortCards).map((c) => cardHTML(c, 'fixo')).join('')}</div></div>`
+        : '<div class="none">Nenhum material sem data.</div>';
+      return;
+    }
+
+    if (per.t === 'ano') {
+      $('cTitle').textContent = String(per.y);
+      const agora = new Date();
+      let h = '<div class="ygrid">';
+      MESES.forEach((n, i) => {
+        const pre = `${per.y}-${p2(i + 1)}`, it = list.filter((c) => c.d && c.d.slice(0, 7) === pre);
+        const apr = it.filter((c) => c.s === 'apr').length, atr = it.filter((c) => c.d < hoje && c.s !== 'pub' && c.s !== 'ok').length;
+        const barra = STATUS.map((st) => { const k = it.filter((c) => stOf(c.s).k === st.k).length; return k ? `<i style="flex:${k};background:${st.c}" title="${esc(st.n)}: ${k}"></i>` : ''; }).join('');
+        const nota = !it.length ? 'Sem materiais' : [apr ? `${apr} em aprovação` : '', atr ? `${atr} ${atr === 1 ? 'atrasado' : 'atrasados'}` : ''].filter(Boolean).join(' · ') || 'Tudo em dia';
+        h += `<button class="ytile${it.length ? '' : ' vz'}${per.y === agora.getFullYear() && i === agora.getMonth() ? ' agora' : ''}" data-mes="${i}">`
+          + `<span class="yh"><b>${n}</b><span class="yn">${it.length || ''}</span></span><span class="ybar">${barra}</span><small>${nota}</small></button>`;
+      });
+      cal.innerHTML = h + '</div>';
+      if (semData.length) nd.innerHTML = `<h4>Sem data definida</h4><div class="cards">${semData.map((c) => cardHTML(c, 'fixo')).join('')}</div>`;
+      return;
+    }
+
+    if (per.t === 'mes') {
+      $('cTitle').textContent = `${MESES[per.m]} de ${per.y}`;
+      let h = '<div class="board">';
+      semanas(per.y, per.m).forEach((s) => {
+        const it = list.filter((c) => c.d && c.d >= s.a && c.d <= s.b).sort(sortCards), atual = s.a <= hoje && hoje <= s.b;
+        h += `<div class="col" style="--sc:${atual ? 'var(--accent)' : 'var(--line2)'}"><div class="col-h"><i></i><button class="colbtn" data-sem="${s.a}" title="Abrir a semana">Semana ${s.n}</button><span>${fmt(s.a)} a ${fmt(s.b)} · ${it.length}</span></div><div class="cards">`
+          + (it.length ? it.map((c) => cardHTML(c, 'fixo')).join('') : '<div class="empty">Sem material</div>') + '</div></div>';
+      });
+      if (semData.length) h += `<div class="col" style="--sc:var(--line2)"><div class="col-h"><i></i>Sem data<span>${semData.length}</span></div><div class="cards">${semData.map((c) => cardHTML(c, 'fixo')).join('')}</div></div>`;
+      cal.innerHTML = h + '</div>';
+      return;
+    }
+
+    // semana: sete dias; arrastar um cartão para outro dia muda a data
+    const s = semanaSel(), fim = dia(s.b);
+    $('cTitle').textContent = `Semana ${s.n} · ${fmt(s.a)} a ${fmt(s.b)}/${fim.getFullYear()}`;
+    let h = '<div class="week">';
+    for (let i = 0; i < 7; i++) {
+      const d = mais(dia(s.a), i), ds = iso(d), it = list.filter((c) => c.d === ds).sort(sortCards);
+      h += `<div class="day${ds === hoje ? ' today' : ''}" data-d="${ds}"><div class="day-h"><b>${DOW[d.getDay()]}</b><span>${fmt(ds)}</span></div><div class="cards">`
+        + (it.length ? it.map((c) => cardHTML(c, 'dia')).join('') : '<div class="empty">Sem material</div>') + '</div></div>';
+    }
+    cal.innerHTML = h + '</div>';
+    if (semData.length) { nd.setAttribute('data-d', ''); nd.innerHTML = `<h4>Sem data definida · arraste para um dia</h4><div class="cards">${semData.map((c) => cardHTML(c, 'dia')).join('')}</div>`; }
+  }
+
+  function renderAvisos() {
+    let h = '<div class="hd">Avisos</div>';
+    if (!avisos.length) h += '<div class="item">Nenhum aviso por enquanto.</div>';
+    avisos.forEach((a) => {
+      h += `<div class="item"${admin() ? ` data-aviso="${esc(a.id)}" role="button" tabindex="0" title="Editar aviso"` : ''}><b>${esc(a.t)}</b> ${esc(a.x || '')}</div>`;
+    });
+    if (admin()) h += '<button data-aviso="">+ Novo aviso</button>';
+    $('pAv').innerHTML = h;
+    $('avDot').hidden = !avisos.length || assinaturaAvisos() === ler(AKEY);
+  }
+  const assinaturaAvisos = () => avisos.map((a) => `${a.id}:${a.t}:${a.x || ''}`).join('|');
+
+  function renderMenu() {
+    $('pMore').innerHTML = `<div class="item"><b>${esc(nomeDe(eu))}</b><br>${esc(eu.email || '')} · ${papelDe(eu)}</div>`
+      + '<div class="hd">Time</div><button data-acao="equipe">Meu time</button><button data-acao="camps">Campanhas</button><button data-acao="nome">Meu nome</button>'
+      + '<div class="hd">Ações</div><button data-acao="resumo">Copiar resumo</button><button data-acao="exportar">Copiar dados</button>'
+      + (admin() ? '<button data-acao="importar">Importar dados</button>' : '')
+      + '<button data-acao="sair">Sair</button>';
+  }
+
+  function render() {
+    if (!carregado) return;
+    if (dragId) { renderPend = true; return; } // não redesenha no meio de um arrasto
+    hoje = iso(new Date());
+    if (per.t === 'sem') semanaSel();
+    if (view === 'camp') filt = ''; // em Campanhas cada campanha já é uma coluna
+    if (filt && !camps.some((c) => c.id === filt)) filt = '';
+    if (fQuem && !pessoa(fQuem)) fQuem = '';
+    const quadro = view === 'board' || view === 'camp';
+    renderTopo(); renderLado(); renderCamps(); renderChips(); renderAvisos(); renderMenu();
+    $('vBoard').hidden = !quadro; $('vList').hidden = view !== 'list'; $('vCal').hidden = view !== 'cal';
+    Array.from($('views').children).forEach((b) => { b.className = b.getAttribute('data-v') === view ? 'on' : ''; });
+    if (quadro) renderBoard(); else if (view === 'list') renderList(); else renderCal();
+  }
+
+  /* =========================================================
+     Cartões: abrir, salvar, mover, excluir
+     ========================================================= */
+  function move(id, dir) {
+    const c = find(id); if (!c || !edita()) return;
+    const i = stIdx(c.s) + dir; if (i < 0 || i >= STATUS.length) return;
+    c.s = STATUS[i].k; c.flag = 0; salvar(); render();
+  }
+
+  /* ---------- data e horário do material: caixas com o visual do Criativo ---------- */
+  let pkMes = null; // mês à mostra no calendário: { y, m }
+  const dataLonga = (s) => { const p = s.split('-'); return `${p[2]}/${p[1]}/${p[0]}`; };
+  function pintarPk() {
+    const d = $('fD').value, h = $('fH').value;
+    $('fDb').firstElementChild.textContent = d ? dataLonga(d) : 'Sem data'; $('fDb').classList.toggle('vz', !d);
+    $('fHb').firstElementChild.textContent = h || 'Sem horário'; $('fHb').classList.toggle('vz', !h);
+  }
+  const pkAberto = () => !$('fDp').hidden || !$('fHp').hidden;
+  function fecharPk() {
+    $('fDp').hidden = true; $('fHp').hidden = true;
+    $('fDb').setAttribute('aria-expanded', 'false'); $('fHb').setAttribute('aria-expanded', 'false');
+  }
+  // calendário do mês: cada linha é uma semana do painel (de segunda a domingo)
+  function desenharCal() {
+    const sel = $('fD').value, y = pkMes.y, m = pkMes.m;
+    const ini = segunda(new Date(y, m, 1)), antes = (new Date(y, m, 1).getDay() + 6) % 7;
+    const total = Math.ceil((antes + new Date(y, m + 1, 0).getDate()) / 7) * 7;
+    let h = `<div class="pkh"><b>${MESES[m]} de ${y}</b><button type="button" data-pkmes="-1" aria-label="Mês anterior">‹</button><button type="button" data-pkmes="1" aria-label="Próximo mês">›</button></div>`
+      + '<div class="pkg">' + ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'].map((x) => `<i>${x}</i>`).join('');
+    for (let i = 0; i < total; i++) {
+      const d = mais(ini, i), ds = iso(d);
+      const cls = [d.getMonth() === m ? '' : 'fora', ds === hoje ? 'hoje' : '', ds === sel ? 'on' : ''].filter(Boolean).join(' ');
+      h += `<button type="button" class="${cls}" data-pkdia="${ds}" aria-label="${d.getDate()} de ${MESES[d.getMonth()].toLowerCase()} de ${d.getFullYear()}"${ds === sel ? ' aria-pressed="true"' : ''}>${d.getDate()}</button>`;
+    }
+    h += `</div><div class="pkf"><button type="button" class="lk" data-pkdia="">Limpar</button><button type="button" class="lk" data-pkdia="${hoje}">Hoje</button></div>`;
+    $('fDp').innerHTML = h;
+  }
+  // horário: uma coluna de horas e uma de minutos (de 5 em 5)
+  function desenharHora() {
+    const v = $('fH').value, hh = v ? v.slice(0, 2) : '', mm = v ? v.slice(3, 5) : '';
+    const mins = []; for (let i = 0; i < 60; i += 5) mins.push(p2(i));
+    if (mm && !mins.includes(mm)) { mins.push(mm); mins.sort(); }
+    let h = '<div class="pkh"><b>Horário</b></div><div class="pkt"><div class="pkc" role="group" aria-label="Hora">';
+    for (let i = 0; i < 24; i++) h += `<button type="button" class="${p2(i) === hh ? 'on' : ''}" data-pkh="${p2(i)}">${p2(i)}</button>`;
+    h += '</div><div class="pkc" role="group" aria-label="Minuto">' + mins.map((x) => `<button type="button" class="${x === mm ? 'on' : ''}" data-pkm="${x}">${x}</button>`).join('');
+    h += '</div></div><div class="pkf"><button type="button" class="lk" data-pkhora="">Limpar</button><button type="button" class="lk" data-pkok>Pronto</button></div>';
+    const pop = $('fHp'), rolagem = Array.from(pop.querySelectorAll('.pkc')).map((c) => c.scrollTop);
+    pop.innerHTML = h;
+    // mantém a rolagem das colunas; na primeira vez, leva até o que está escolhido (ou até as 08h)
+    pop.querySelectorAll('.pkc').forEach((c, i) => {
+      const alvo = c.querySelector('.on') || (i === 0 ? c.children[8] : null);
+      c.scrollTop = rolagem.length ? rolagem[i] : (alvo ? alvo.offsetTop - 68 : 0);
+    });
+  }
+
+  function lerForm() {
+    let k = $('fK').value.trim(); if (k && !/^https:\/\//.test(k)) k = '';
+    return {
+      t: $('fT').value.trim(), c: $('fC').value, s: $('fS').value, f: $('fF').value.trim(), l: $('fL').value.trim(),
+      d: $('fD').value, h: $('fH').value, p: $('fP').value, o: $('fO').value.trim(), k, n: $('fN').value.trim(),
+      m: Array.from($('fM').querySelectorAll('.mchip.on')).map((b) => b.getAttribute('data-mid')),
+    };
+  }
+
+  function openModal(id) {
+    const c = id ? find(id) : null, pode = edita();
+    if (id && !c) return;
+    if (!c && !pode) return;
+    editId = id || null;
+    $('mTitle').textContent = !pode ? 'Material' : c ? 'Editar material' : 'Novo material';
+    // quem só vê: o cartão abre fechado (tudo à mostra, nada para alterar)
+    $('mCampos').disabled = !pode; $('mTrava').hidden = pode; $('mOk').hidden = !pode;
+    $('mNo').textContent = pode ? 'Cancelar' : 'Fechar';
+    const lista = camps.filter((x) => !x.arq || (c && x.id === c.c));
+    $('fC').innerHTML = (c && !camps.some((x) => x.id === c.c) ? `<option value="${esc(c.c || '')}">Sem campanha</option>` : '')
+      + lista.map((x) => `<option value="${esc(x.id)}">${esc(x.n)}</option>`).join('');
+    $('fS').innerHTML = STATUS.map((x) => `<option value="${x.k}">${esc(x.n)}</option>`).join('');
+    $('fT').value = c ? c.t : ''; $('fC').value = c ? (c.c || '') : (filt || (lista[0] ? lista[0].id : '')); $('fS').value = c ? stOf(c.s).k : 'ideia';
+    $('fF').value = c ? (c.f || '') : ''; $('fL').value = c ? (c.l || '') : '';
+    // material novo dentro de uma semana ou de um mês: já sugere uma data do período
+    let dataNova = '';
+    if (!c && (per.t === 'sem' || per.t === 'mes')) { const f = faixa(); dataNova = hoje >= f[0] && hoje <= f[1] ? hoje : (per.t === 'sem' ? f[0] : ''); }
+    $('fD').value = c ? (c.d || '') : dataNova; $('fH').value = c ? (c.h || '') : '';
+    fecharPk(); pintarPk();
+    $('fP').value = c ? (c.p || '') : ''; $('fO').value = c ? (c.o || '') : ''; $('fK').value = c ? (c.k || '') : ''; $('fN').value = c ? (c.n || '') : '';
+    const sel = new Set(c && Array.isArray(c.m) ? c.m : []);
+    $('fM').innerHTML = equipe.filter((p) => (pode && !p.pend) || sel.has(p.id)).map((p) => `<button type="button" class="mchip${sel.has(p.id) ? ' on' : ''}" data-mid="${esc(p.id)}" aria-pressed="${sel.has(p.id)}">${avatar(p, 'sm')}${esc(nomeDe(p))}</button>`).join('')
+      || '<span class="mvazio">Ninguém definido</span>';
+    const mt = c ? meta.get(c.id) : null, por = mt && mt.por ? pessoa(mt.por) : null;
+    $('mInfo').textContent = mt && mt.em ? `Última mudança${por ? ' por ' + nomeDe(por) : ''} em ${quando(mt.em)}.` : '';
+    $('mDel').style.display = c && pode ? '' : 'none';
+    const arte = c && /^https:\/\//.test(c.k || '') ? c.k : '';
+    $('mAbrir').hidden = !arte; if (arte) $('mAbrir').href = arte; else $('mAbrir').removeAttribute('href');
+    orig = lerForm();
+    abrir($('dlg')); if (pode) $('fT').focus();
+  }
+
+  function saveModal() {
+    if (!edita()) return true;
+    const d = lerForm();
+    if (!d.t) return false;
+    let c;
+    if (editId) {
+      c = find(editId);
+      if (!c) { toast('Este material foi excluído por outra pessoa.', true); return true; }
+      // só o que foi mexido nesta janela: o que outra pessoa mudou enquanto ela estava aberta fica como está
+      Object.keys(d).forEach((k) => { if (JSON.stringify(d[k]) !== JSON.stringify(orig[k])) c[k] = d[k]; });
+      c.flag = 0;
+    } else {
+      c = Object.assign({ id: novoId('u') }, d);
+      cards.push(c);
+    }
+    if (Array.isArray(c.m) && !c.m.length) delete c.m;
+    salvar(); render();
+    toast(base().some((x) => x === c) && noPeriodo(c) && daCamp(c) ? 'Salvo' : `Salvo. Fica em ${c.d ? fmt(c.d) : '“Sem data”'}, fora do que está na tela.`, true);
+    return true;
+  }
+
+  function doImport(txt) {
+    let a;
+    try { a = JSON.parse(txt); } catch { a = null; }
+    if (!Array.isArray(a) || !a.every((x) => x && typeof x.t === 'string' && typeof x.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(x.id))) { toast('Conteúdo inválido'); return; }
+    ask(`Trocar os ${cards.length} materiais do time por ${a.length}?`, 'Os materiais que não estiverem no conteúdo colado serão excluídos para todos.', () => {
+      cards = a; salvar(); render(); $('dImp').close(); toast('Dados importados');
+    }, 'Importar');
+  }
+
+  function summary() {
+    const list = visiveis();
+    let out = `MATERIAIS · CRIATIVO CHAMA CHURCH\n${tituloPer()}${filt ? ' · ' + campOf(filt).n : ''}\n`;
+    STATUS.forEach((st) => {
+      const it = list.filter((c) => stOf(c.s).k === st.k).sort(sortCards); if (!it.length) return;
+      out += `\n${st.n.toUpperCase()} (${it.length})\n`;
+      it.forEach((c) => { out += `• ${c.t}${c.d ? ' · ' + fmt(c.d) + (c.h ? ' ' + c.h : '') : ''} [${campOf(c.c).n}]\n`; });
+    });
+    return out;
+  }
+
+  /* =========================================================
+     Equipe
+     ========================================================= */
+  function renderEquipe(limpar) {
+    const adm = admin(), tm = time(), esp = equipe.filter((p) => p.pend);
+    // redesenhar não apaga o e-mail que o admin está digitando
+    const digitado = !limpar && $('eqE') ? $('eqE').value : '', papelSel = !limpar && $('eqP') ? $('eqP').value : 'leitor';
+    const opcoes = (atual) => ['leitor', 'editor', 'admin'].map((k) => `<option value="${k}"${k === atual ? ' selected' : ''}>${PAPEL[k]}</option>`).join('');
+    let h = `<p class="dsub">${tm.length === 1 ? '1 pessoa vê' : tm.length + ' pessoas veem'} os cartões do Criativo. Cada uma entra com o próprio e-mail e um código.</p><div class="plist">`;
+    tm.forEach((p) => {
+      const sou = p.id === eu.id;
+      h += `<div class="prow">${avatar(p)}<div class="pinfo"><b>${esc(nomeDe(p))}${sou ? ' <i>(você)</i>' : ''}</b>`
+        + (adm ? `<small>${esc(p.email || '')} · ${p.acesso ? 'último acesso em ' + quando(p.acesso) : 'ainda não entrou'}</small>` : '') + '</div>'
+        + (adm && !sou
+          ? `<select class="psel" data-papel-de="${esc(p.id)}" aria-label="Papel de ${esc(nomeDe(p))}">${opcoes(p.papel)}</select><button type="button" class="lk del" data-rem="${esc(p.id)}">Remover</button>`
+          : `<span class="pill">${papelDe(p)}</span>`)
+        + '</div>';
+    });
+    h += '</div>';
+    if (adm && esp.length) {
+      h += '<div class="sec">Convites esperando</div><div class="plist" id="eqEsp">';
+      esp.forEach((p) => {
+        h += `<div class="prow pend">${avatar(p)}<div class="pinfo"><b>${esc(nomeDe(p))}</b><small>${p.nome ? esc(p.email || '') + ' · ' : ''}ainda não aceitou o convite</small></div>`
+          + `<select class="psel" data-papel-de="${esc(p.id)}" aria-label="Papel de ${esc(nomeDe(p))}">${opcoes(p.papel)}</select>`
+          + `<button type="button" class="lk" data-reenviar="${esc(p.id)}">Reenviar</button><button type="button" class="lk del" data-rem="${esc(p.id)}">Retirar</button></div>`;
+      });
+      h += '</div>';
+    }
+    h += '<p class="dsub papeis"><b>Só vê:</b> abre os cartões e vê tudo, sem alterar. <b>Edita:</b> cria, altera e move os materiais. <b>Admin:</b> também cuida do time, das campanhas e dos avisos.</p>';
+    if (adm) {
+      h += `<form id="eqForm" novalidate><div class="sec">Convidar</div>
+        <div class="eqfim"><div class="fld"><label for="eqE">E-mail</label><input id="eqE" type="email" maxlength="254" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="nome@email.com" value="${esc(digitado)}"></div>
+        <div class="fld eqp"><label for="eqP">Papel</label><select id="eqP">${['leitor', 'editor', 'admin'].map((k) => `<option value="${k}"${k === papelSel ? ' selected' : ''}>${PAPEL_TXT[k]}</option>`).join('')}</select></div></div>
+        <div class="achou" id="eqAchou" hidden></div>
+        <p class="dsub">Digite o e-mail: quem já tem cadastro na Chama aparece aqui, pronto para convidar. A pessoa recebe o convite por e-mail e só entra no time quando aceitar.</p></form>`;
+    } else {
+      h += '<p class="dsub">Para adicionar alguém, fale com um administrador do time.</p>';
+    }
+    $('eqBody').innerHTML = h;
+    if (adm && digitado) procurar();
+  }
+
+  // enquanto o admin digita o e-mail, procura a pessoa no banco e mostra pronta para convidar
+  let buscaT = null, buscaN = 0;
+  function procurar() {
+    const box = $('eqAchou'), campo = $('eqE');
+    if (!box || !campo) return;
+    const email = campo.value.trim().toLowerCase(), meu = ++buscaN;
+    clearTimeout(buscaT);
+    if (!EMAIL_OK.test(email)) { box.hidden = true; box.innerHTML = ''; return; }
+    pintarAchado({ email, procurando: true });
+    buscaT = setTimeout(async () => {
+      let r;
+      try { r = await rpc('criativo_equipe_buscar', { p_token: sess.token, p_email: email }); } catch { r = null; }
+      if (meu !== buscaN) return; // o e-mail já mudou
+      if (r && r.error === 'sessao') { sessaoCaiu(); return; }
+      pintarAchado(r && r.ok ? r : { email }); // sem resposta, dá para convidar do mesmo jeito
+    }, 300);
+  }
+
+  function pintarAchado(a) {
+    const box = $('eqAchou');
+    if (!box) return;
+    let sub = 'Ainda não tem cadastro na Chama. Recebe o convite por e-mail.', botao = '<button type="submit" class="b1">Convidar</button>';
+    if (a.procurando) { sub = 'Procurando…'; botao = ''; }
+    else if (a.time === 'ativo') { sub = 'Já está no time.'; botao = ''; }
+    else if (a.time === 'convidado') { sub = 'Convite enviado, ainda não aceitou.'; botao = '<button type="submit" class="b1">Reenviar convite</button>'; }
+    else if (a.cadastro === 'admin') sub = 'Já tem cadastro na Chama (admin do site).';
+    else if (a.cadastro === 'membro') sub = 'Já tem cadastro na Chama (Área do Membro).';
+    box.hidden = false;
+    box.dataset.estado = a.procurando ? 'procurando' : (a.time || (a.cadastro ? 'cadastro' : 'novo'));
+    box.innerHTML = `${avatar({ id: a.email, nome: a.nome || '', email: a.email })}<div class="pinfo"><b>${esc(a.nome || a.email)}</b><small>${a.nome ? esc(a.email) + ' · ' : ''}${sub}</small></div>${botao}`;
+  }
+
+  // convida (ou reenvia o convite de quem ainda não aceitou). Basta o e-mail.
+  async function convidarEmail(email, papel) {
+    let r;
+    try { r = await rpc('criativo_equipe_salvar', { p_token: sess.token, p_id: null, p_nome: '', p_email: email, p_papel: papel }); } catch { r = { ok: false, error: 'rede' }; }
+    if (r && r.error === 'sessao') { sessaoCaiu(); return false; }
+    if (!r || !r.ok) { toast(ERRO[r && r.error] || 'Não foi possível convidar.', true); return false; }
+    await recarregar();
+    if ($('dEq').open) renderEquipe(true);
+    toast(r.enviado
+      ? `${r.reenviado ? 'Convite reenviado' : 'Convite enviado'} para ${email}. A pessoa entra no time quando aceitar.`
+      : `O convite está valendo, mas o e-mail não saiu. Avise a pessoa: é só abrir chamachurch.com.br/criativo e entrar com ${email}.`, true);
+    return true;
+  }
+
+  async function convidar(form) {
+    const email = $('eqE').value.trim().toLowerCase(), papel = $('eqP').value, btn = form.querySelector('[type="submit"]');
+    if (!EMAIL_OK.test(email)) { toast(ERRO.email); $('eqE').focus(); return; }
+    const rotulo = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Enviando…'; }
+    const ok = await convidarEmail(email, papel);
+    if (!ok && btn && btn.isConnected) { btn.disabled = false; btn.textContent = rotulo; }
+  }
+
+  async function acaoEquipe(nome, corpo, okMsg) {
+    let r;
+    try { r = await rpc(nome, Object.assign({ p_token: sess.token }, corpo)); } catch { r = { ok: false, error: 'rede' }; }
+    if (r && r.error === 'sessao') { sessaoCaiu(); return false; }
+    if (!r || !r.ok) { toast(ERRO[r && r.error] || 'Não foi possível concluir.', true); return false; }
+    await recarregar();
+    if ($('dEq').open) renderEquipe();
+    if (okMsg) toast(okMsg);
+    return true;
+  }
+
+  function pedirNome(obrigatorio) {
+    $('nmN').value = eu.nome || '';
+    $('nmNo').hidden = !!obrigatorio;
+    $('dNome').dataset.obrigatorio = obrigatorio ? '1' : '';
+    abrir($('dNome')); $('nmN').focus();
+  }
+
+  /* =========================================================
+     Campanhas e avisos
+     ========================================================= */
+  function renderCampDlg() {
+    const body = $('cpBody');
+    if (campEdit === null) {
+      $('cpTitle').textContent = 'Campanhas';
+      let h = '<p class="dsub">As campanhas agrupam os materiais. Uma campanha arquivada some da lista de novos materiais, mas os cartões dela continuam.</p><div class="plist">';
+      camps.forEach((cp) => {
+        const n = cards.filter((c) => c.c === cp.id).length;
+        h += `<div class="prow"><i class="cdot" style="--c:${cor(cp.c)}"></i><div class="pinfo"><b>${esc(cp.n)}${cp.arq ? ' <i>(arquivada)</i>' : ''}</b><small>${esc(cp.d || '')}</small></div>`
+          + `<span class="pill">${n} ${n === 1 ? 'material' : 'materiais'}</span>${edita() ? `<button type="button" class="lk" data-cedit="${esc(cp.id)}">Editar</button>` : ''}</div>`;
+      });
+      if (!camps.length) h += '<div class="prow"><div class="pinfo"><small>Nenhuma campanha ainda.</small></div></div>';
+      body.innerHTML = h + '</div>' + (edita() ? '<div class="mact"><button type="button" class="b1" data-cedit="">Nova campanha</button></div>' : '');
+      return;
+    }
+    const cp = campEdit ? camps.find((x) => x.id === campEdit) : null;
+    if ((campEdit && !cp) || !edita()) { campEdit = null; renderCampDlg(); return; }
+    const n = cp ? cards.filter((c) => c.c === cp.id).length : 0;
+    $('cpTitle').textContent = cp ? 'Editar campanha' : 'Nova campanha';
+    body.innerHTML = `<form id="cpForm" novalidate>
+        <div class="grid2"><div class="fld"><label for="cpN">Nome</label><input id="cpN" maxlength="60" value="${esc(cp ? cp.n : '')}"></div>
+        <div class="fld"><label for="cpC">Cor</label><input id="cpC" type="color" value="${cor(cp ? cp.c : CORES[camps.length % CORES.length]).slice(0, 7)}"></div></div>
+        <div class="fld"><label for="cpD">Descrição</label><textarea id="cpD" maxlength="200">${esc(cp ? cp.d || '' : '')}</textarea></div>
+        ${cp ? `<label class="chk"><input type="checkbox" id="cpA"${cp.arq ? ' checked' : ''}> Arquivada (não aparece para novos materiais)</label>` : ''}
+        ${cp && admin() && n ? `<p class="dsub">Para excluir esta campanha, mova ou exclua antes ${n === 1 ? 'o material dela' : 'os ' + n + ' materiais dela'}.</p>` : ''}
+        <div class="mact">${cp && admin() && !n ? '<button type="button" class="del" id="cpDel">Excluir</button>' : ''}<button type="button" class="b2" id="cpBack">Voltar</button><button type="submit" class="b1">Salvar</button></div>
+      </form>`;
+    $('cpN').focus();
+  }
+
+  function salvarCamp() {
+    if (!edita()) return;
+    const n = $('cpN').value.trim();
+    if (!n) { toast('Escreva o nome da campanha.'); $('cpN').focus(); return; }
+    const dados = { n, c: cor($('cpC').value), d: $('cpD').value.trim() };
+    if (campEdit) {
+      const cp = camps.find((x) => x.id === campEdit);
+      if (!cp) { toast('Esta campanha foi excluída por outra pessoa.', true); campEdit = null; renderCampDlg(); return; }
+      Object.assign(cp, dados);
+      if ($('cpA') && $('cpA').checked) cp.arq = true; else delete cp.arq;
+    } else {
+      camps.push(Object.assign({ id: novoId('c'), ord: camps.reduce((m, x) => Math.max(m, x.ord || 0), 0) + 1 }, dados));
+    }
+    salvar(); campEdit = null; renderCampDlg(); render(); toast('Campanha salva');
+  }
+
+  function abrirAviso(id) {
+    if (!admin()) return;
+    const a = id ? avisos.find((x) => x.id === id) : null;
+    if (id && !a) return;
+    avisoId = a ? a.id : null;
+    $('avTitle').textContent = a ? 'Editar aviso' : 'Novo aviso';
+    $('avT').value = a ? a.t : ''; $('avX').value = a ? (a.x || '') : '';
+    $('avDel').style.display = a ? '' : 'none';
+    abrir($('dAviso')); $('avT').focus();
+  }
+
+  /* =========================================================
+     Eventos
+     ========================================================= */
+  const closePops = () => document.querySelectorAll('.pop').forEach((p) => { p.hidden = true; });
+  const toggle = (id) => { const p = $(id), was = p.hidden; closePops(); p.hidden = !was; };
+  const guardarUi = () => gravar(UKEY, { view, semData: comSemData });
+
+  const ACOES = {
+    equipe: () => { renderEquipe(); abrir($('dEq')); },
+    camps: () => { campEdit = null; renderCampDlg(); abrir($('dCamp')); },
+    nome: () => pedirNome(false),
+    resumo: () => copy(summary(), 'Resumo copiado'),
+    exportar: () => copy(JSON.stringify(cards), 'Dados copiados'),
+    importar: () => { if (!admin()) return; $('iTxt').value = ''; abrir($('dImp')); },
+    sair: () => sair(),
+  };
+
+  document.addEventListener('click', (e) => {
+    const t = e.target;
+    if (!t.closest) return;
+    if (t.closest('[data-stop]')) return;
+    if (!t.closest('.pop') && !t.closest('#bAv') && !t.closest('#bMore') && !t.closest('#bAdd')) closePops();
+
+    const tm = t.closest('[data-tema]');
+    if (tm) { const n = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'; try { localStorage.setItem(TKEY, n); } catch { /* sem storage */ } tema(n); return; }
+    const fe = t.closest('[data-fechar]');
+    if (fe) { const d = fe.closest('dialog'); if (d) d.close(); return; }
+
+    // data e horário do material
+    const pb = t.closest('.pkbtn');
+    if (pb) {
+      const data = pb.id === 'fDb', pop = $(data ? 'fDp' : 'fHp'), abre = pop.hidden;
+      fecharPk();
+      if (abre) {
+        if (data) { const b = $('fD').value || hoje; pkMes = { y: +b.slice(0, 4), m: +b.slice(5, 7) - 1 }; desenharCal(); pop.hidden = false; }
+        else { pop.innerHTML = ''; pop.hidden = false; desenharHora(); }
+        pb.setAttribute('aria-expanded', 'true');
+      }
+      return;
+    }
+    const pm = t.closest('[data-pkmes]');
+    if (pm) { const d = new Date(pkMes.y, pkMes.m + +pm.getAttribute('data-pkmes'), 1); pkMes = { y: d.getFullYear(), m: d.getMonth() }; desenharCal(); return; }
+    const pd = t.closest('[data-pkdia]');
+    if (pd) { $('fD').value = pd.getAttribute('data-pkdia'); pintarPk(); fecharPk(); $('fDb').focus(); return; }
+    const ph = t.closest('[data-pkh]');
+    if (ph) { const v = $('fH').value; $('fH').value = ph.getAttribute('data-pkh') + ':' + (v ? v.slice(3, 5) : '00'); pintarPk(); desenharHora(); return; }
+    const pn = t.closest('[data-pkm]');
+    if (pn) { const v = $('fH').value; $('fH').value = (v ? v.slice(0, 2) : '12') + ':' + pn.getAttribute('data-pkm'); pintarPk(); fecharPk(); $('fHb').focus(); return; }
+    if (t.closest('[data-pkhora]')) { $('fH').value = ''; pintarPk(); fecharPk(); $('fHb').focus(); return; }
+    if (t.closest('[data-pkok]')) { fecharPk(); $('fHb').focus(); return; }
+    if (!t.closest('.pkpop')) fecharPk();
+
+    // janelas
+    const mc = t.closest('.mchip');
+    if (mc) { const on = !mc.classList.contains('on'); mc.classList.toggle('on', on); mc.setAttribute('aria-pressed', String(on)); return; }
+    const rm0 = t.closest('[data-rem]');
+    if (rm0) {
+      const p = pessoa(rm0.getAttribute('data-rem')); if (!p) return;
+      if (p.pend) ask(`Retirar o convite de ${nomeDe(p)}?`, 'O convite deixa de valer. Você pode convidar de novo depois.', () => acaoEquipe('criativo_equipe_remover', { p_id: p.id }, 'Convite retirado'), 'Retirar convite');
+      else ask(`Remover ${nomeDe(p)} da equipe?`, 'A pessoa perde o acesso na hora. Os materiais continuam como estão.', () => acaoEquipe('criativo_equipe_remover', { p_id: p.id }, 'Pessoa removida'), 'Remover');
+      return;
+    }
+    const rv = t.closest('[data-reenviar]');
+    if (rv) {
+      const p = pessoa(rv.getAttribute('data-reenviar')); if (!p || !p.email) return;
+      rv.disabled = true; rv.textContent = 'Enviando…';
+      convidarEmail(p.email, p.papel).then((ok) => { if (!ok && rv.isConnected) { rv.disabled = false; rv.textContent = 'Reenviar'; } });
+      return;
+    }
+    const ce = t.closest('[data-cedit]');
+    if (ce) { campEdit = ce.getAttribute('data-cedit'); renderCampDlg(); return; }
+    if (t.closest('#cpBack')) { campEdit = null; renderCampDlg(); return; }
+    if (t.closest('#cpDel')) {
+      const id = campEdit, cp = camps.find((x) => x.id === id); if (!cp) return;
+      ask(`Excluir a campanha “${cp.n}”?`, '', () => { camps = camps.filter((x) => x.id !== id); if (filt === id) filt = ''; salvar(); campEdit = null; renderCampDlg(); render(); toast('Campanha excluída'); }, 'Excluir');
+      return;
+    }
+    const av = t.closest('[data-aviso]');
+    if (av) { closePops(); abrirAviso(av.getAttribute('data-aviso')); return; }
+    const ac = t.closest('[data-acao]');
+    if (ac) { closePops(); const f = ACOES[ac.getAttribute('data-acao')]; if (f) f(); return; }
+
+    // lateral: quadro de um mês, outras vistas e pessoas do time
+    const qd = t.closest('[data-quadro]');
+    if (qd) {
+      if (view !== 'board' && view !== 'list') { view = 'board'; guardarUi(); }
+      gradeAberta = false;
+      irPara({ t: 'mes', y: per.y, m: +qd.getAttribute('data-quadro'), w: null });
+      return;
+    }
+    if (t.closest('[data-grade]')) { gradeAberta = !gradeAberta; render(); return; }
+    const vs = t.closest('[data-vista]');
+    if (vs) { view = vs.getAttribute('data-vista'); guardarUi(); render(); return; }
+    const ps = t.closest('[data-pessoa]');
+    if (ps) { const id = ps.getAttribute('data-pessoa'); fQuem = fQuem === id ? '' : id; render(); return; }
+    const cv = t.closest('[data-campver]');
+    if (cv) { filt = cv.getAttribute('data-campver'); view = 'board'; guardarUi(); render(); return; }
+
+    // período
+    const pr = t.closest('[data-per]');
+    if (pr) {
+      const k = pr.getAttribute('data-per');
+      if (k === 'hoje') irPara(semanaDeHoje());
+      else if (k === 'ano') irPara({ t: 'ano', y: per.y, m: per.m, w: null });
+      else if (k === 'semdata') irPara({ t: 'semdata', y: per.y, m: per.m, w: null });
+      return;
+    }
+    const an = t.closest('[data-ano]');
+    if (an) { const y = +an.getAttribute('data-ano'); irPara(per.t === 'mes' ? { t: 'mes', y, m: per.m, w: null } : { t: 'ano', y, m: per.m, w: null }); return; }
+    const ms = t.closest('[data-mes]');
+    if (ms) { irPara({ t: 'mes', y: per.y, m: +ms.getAttribute('data-mes'), w: null }); return; }
+    const sm = t.closest('[data-sem]');
+    if (sm) { irPara({ t: 'sem', y: per.y, m: per.m, w: sm.getAttribute('data-sem') }); return; }
+    if (t.closest('#cPrev')) { passo(-1); return; }
+    if (t.closest('#cNext')) { passo(1); return; }
+
+    // filtros e visões
+    const cm = t.closest('[data-camp]');
+    if (cm) { filt = cm.getAttribute('data-camp'); render(); return; }
+    const rm = t.closest('[data-rm]');
+    if (rm) {
+      const k = rm.getAttribute('data-rm');
+      if (k === 'camp') filt = ''; if (k === 'prio') fPrio = false; if (k === 'flag') fFlag = false; if (k === 'quem') fQuem = '';
+      if (k === 'sd') { comSemData = false; guardarUi(); }
+      render(); return;
+    }
+    const ff = t.closest('[data-f]');
+    if (ff) {
+      const f = ff.getAttribute('data-f');
+      if (f === 'prio') fPrio = !fPrio; if (f === 'flag') fFlag = !fFlag; if (f === 'meus') fQuem = eu && fQuem !== eu.id ? eu.id : '';
+      if (f === 'sd') { comSemData = !comSemData; guardarUi(); }
+      render(); return;
+    }
+    if (t.closest('#bClear')) { filt = ''; fPrio = fFlag = false; fQuem = ''; q = ''; $('q').value = ''; render(); return; }
+    if (t.closest('#bAdd')) { toggle('pAdd'); return; }
+    if (t.closest('#bAv')) { toggle('pAv'); if (!$('pAv').hidden) { gravar(AKEY, assinaturaAvisos()); $('avDot').hidden = true; } return; }
+    if (t.closest('#bMore')) { toggle('pMore'); return; }
+    if (t.closest('#bNew')) { openModal(null); return; }
+    const vw = t.closest('[data-v]');
+    if (vw) { view = vw.getAttribute('data-v'); guardarUi(); render(); return; }
+    const so = t.closest('[data-sort]');
+    if (so) { const key = so.getAttribute('data-sort'); if (sort.k === key) sort.dir = -sort.dir; else { sort.k = key; sort.dir = 1; } render(); return; }
+    const mv = t.closest('[data-mv]');
+    if (mv) { move(mv.closest('.card').getAttribute('data-id'), +mv.getAttribute('data-mv')); return; }
+    const cd = t.closest('.card,.tr');
+    if (cd) openModal(cd.getAttribute('data-id'));
+  });
+
+  document.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.id === 'sAno') irPara(per.t === 'mes' || per.t === 'sem' ? { t: 'mes', y: +t.value, m: per.m, w: null } : { t: 'ano', y: +t.value, m: per.m, w: null });
+    else if (t.id === 'sMes') irPara(t.value === '' ? { t: 'ano', y: per.y, m: per.m, w: null } : { t: 'mes', y: per.y, m: +t.value, w: null });
+    else if (t.id === 'sSem') irPara(t.value === '' ? { t: 'mes', y: per.y, m: per.m, w: null } : { t: 'sem', y: per.y, m: per.m, w: t.value });
+    else if (t.hasAttribute && t.hasAttribute('data-papel-de')) {
+      const p = pessoa(t.getAttribute('data-papel-de')), novo = t.value;
+      if (!p || !PAPEL[novo]) return;
+      const frase = p.pend
+        ? { admin: 'vai entrar como admin', editor: 'vai entrar editando os materiais', leitor: 'vai entrar só vendo os materiais' }[novo]
+        : { admin: 'agora é admin', editor: 'agora edita os materiais', leitor: 'agora só vê os materiais' }[novo];
+      acaoEquipe('criativo_equipe_salvar', { p_id: p.id, p_nome: '', p_email: '', p_papel: novo }, `${nomeDe(p)} ${frase}`)
+        .then((ok) => { if (!ok && $('dEq').open) renderEquipe(); });
+    }
+  });
+
+  document.addEventListener('input', (e) => { if (e.target.id === 'eqE') procurar(); });
+
+  document.addEventListener('submit', (e) => {
+    const f = e.target;
+    if (f.id === 'eqForm') { e.preventDefault(); convidar(f); }
+    else if (f.id === 'cpForm') { e.preventDefault(); salvarCamp(); }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closePops();
+    if (e.key === 'Enter') { const el = e.target; if (el.classList && (el.classList.contains('card') || el.classList.contains('tr') || el.hasAttribute('data-aviso')) && el.tagName !== 'BUTTON') el.click(); }
+  });
+
+  // arrastar: no quadro muda a etapa; em Campanhas muda a campanha; no calendário da semana muda o dia
+  const alvo = (e) => (e.target.closest ? e.target.closest('.col[data-st],.col[data-cp],.day[data-d],.nodate[data-d]') : null);
+  const limpaArrasto = () => document.querySelectorAll('.drag,.over').forEach((x) => x.classList.remove('drag', 'over'));
+  document.addEventListener('dragstart', (e) => {
+    const c = e.target.closest && e.target.closest('.card[draggable]'); if (!c) return;
+    dragId = c.getAttribute('data-id'); c.classList.add('drag');
+    try { e.dataTransfer.setData('text/plain', dragId); e.dataTransfer.effectAllowed = 'move'; } catch { /* navegador antigo */ }
+  });
+  document.addEventListener('dragend', () => { dragId = null; limpaArrasto(); if (renderPend) { renderPend = false; render(); } });
+  document.addEventListener('dragover', (e) => {
+    const a = alvo(e); if (!a || !dragId) return;
+    e.preventDefault();
+    document.querySelectorAll('.over').forEach((x) => x.classList.remove('over'));
+    a.classList.add('over');
+  });
+  document.addEventListener('drop', (e) => {
+    const a = alvo(e); if (!a || !dragId) return;
+    e.preventDefault();
+    const c = find(dragId); dragId = null; renderPend = false;
+    if (c && edita()) {
+      if (a.hasAttribute('data-st')) {
+        const s = a.getAttribute('data-st');
+        if (stOf(c.s).k !== s) { c.s = s; c.flag = 0; salvar(); toast('Movido para ' + stOf(s).n); }
+      } else if (a.hasAttribute('data-cp')) {
+        const k = a.getAttribute('data-cp');
+        if ((c.c || '') !== k) { c.c = k; salvar(); toast('Movido para ' + campOf(k).n); }
+      } else {
+        const d = a.getAttribute('data-d');
+        if ((c.d || '') !== d) { c.d = d; salvar(); toast(d ? 'Movido para ' + fmt(d) : 'Ficou sem data'); }
+      }
+    }
+    render();
+  });
+
+  $('q').addEventListener('input', function () { q = this.value.trim(); render(); });
+  $('form').addEventListener('submit', (e) => { e.preventDefault(); if (saveModal()) $('dlg').close(); });
+  // com o calendário ou o horário aberto, Esc fecha só a caixa (a janela do material continua)
+  $('dlg').addEventListener('cancel', (e) => { if (pkAberto()) { e.preventDefault(); fecharPk(); } });
+  $('dlg').addEventListener('close', fecharPk);
+  $('mDel').addEventListener('click', () => {
+    const id = editId; if (!id) return;
+    ask('Excluir este material?', 'Ele some para todo o time.', () => { cards = cards.filter((c) => c.id !== id); salvar(); render(); $('dlg').close(); toast('Excluído'); }, 'Excluir');
+  });
+  $('iYes').addEventListener('click', () => doImport($('iTxt').value));
+  $('avForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const t = $('avT').value.trim(); if (!t) return;
+    const x = $('avX').value.trim();
+    const a = avisoId ? avisos.find((v) => v.id === avisoId) : null;
+    if (a) { a.t = t; a.x = x; } else avisos.push({ id: novoId('a'), t, x, ord: avisos.reduce((m, v) => Math.max(m, v.ord || 0), 0) + 1 });
+    salvar(); render(); $('dAviso').close(); toast('Aviso salvo');
+  });
+  $('avDel').addEventListener('click', () => {
+    const id = avisoId; if (!id) return;
+    ask('Excluir este aviso?', '', () => { avisos = avisos.filter((v) => v.id !== id); salvar(); render(); $('dAviso').close(); toast('Aviso excluído'); }, 'Excluir');
+  });
+  $('nmForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const n = $('nmN').value.trim().replace(/\s+/g, ' ');
+    if (n.length < 2) { toast(ERRO.nome); $('nmN').focus(); return; }
+    if (await acaoEquipe('criativo_meu_nome', { p_nome: n }, 'Nome salvo')) { $('dNome').dataset.obrigatorio = ''; $('dNome').close(); }
+  });
+  // no primeiro acesso o nome é obrigatório: Esc não fecha a janela
+  $('dNome').addEventListener('cancel', (e) => { if ($('dNome').dataset.obrigatorio) e.preventDefault(); });
+
+  /* ---------- tema claro / escuro ---------- */
+  const ICON_MOON = '<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>';
+  const ICON_SUN = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+  function tema(t) {
+    document.documentElement.setAttribute('data-theme', t);
+    document.querySelectorAll('[data-tema]').forEach((b) => { b.innerHTML = t === 'dark' ? ICON_SUN : ICON_MOON; b.title = t === 'dark' ? 'Tema claro' : 'Tema escuro'; });
+  }
+  tema(document.documentElement.getAttribute('data-theme') || 'light');
+
+  /* ---------- começo ---------- */
+  if (!CFG.supabaseUrl || !CFG.supabaseKey) { $('boot').textContent = 'O Criativo ainda não foi conectado ao banco de dados.'; return; }
+  per = perDoHash() || mesAtual();
+  if (sess && sess.token) iniciar(); else mostrarLogin(sess && sess.email, '');
+})();
