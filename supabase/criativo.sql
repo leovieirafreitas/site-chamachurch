@@ -740,6 +740,24 @@ begin
 end;
 $$;
 
+-- ---------- 12. quem é o dono da sessão (serviço do Google Drive) ----------
+-- O serviço que mostra as pastas do Google Drive (pasta drive/ do site) chama esta função antes de
+-- responder: só quem está no time (convite aceito) recebe as pastas, e ele fica sabendo o papel.
+-- Não devolve nome nem e-mail.
+create or replace function public.criativo_quem(p_token text)
+returns json
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(
+    (select json_build_object('ok', true, 'id', e.id, 'papel', e.papel)
+       from public.criativo_equipe e
+      where e.id = public.criativo_pessoa(p_token)),
+    json_build_object('ok', false, 'error', 'sessao'));
+$$;
+
 -- ---------- quem pode chamar o quê ----------
 revoke execute on function public.criativo_sessao(text) from public, anon, authenticated;
 revoke execute on function public.criativo_pessoa(text) from public, anon, authenticated;
@@ -755,6 +773,7 @@ revoke execute on function public.criativo_equipe_remover(text, uuid) from publi
 revoke execute on function public.criativo_meu_nome(text, text) from public;
 revoke execute on function public.criativo_convite_aceitar(text) from public;
 revoke execute on function public.criativo_equipe_buscar(text, text) from public;
+revoke execute on function public.criativo_quem(text) from public;
 grant execute on function public.criativo_pedir_codigo(text) to anon, authenticated;
 grant execute on function public.criativo_entrar(text, text) to anon, authenticated;
 grant execute on function public.criativo_sair(text) to anon, authenticated;
@@ -766,6 +785,7 @@ grant execute on function public.criativo_equipe_remover(text, uuid) to anon, au
 grant execute on function public.criativo_meu_nome(text, text) to anon, authenticated;
 grant execute on function public.criativo_convite_aceitar(text) to anon, authenticated;
 grant execute on function public.criativo_equipe_buscar(text, text) to anon, authenticated;
+grant execute on function public.criativo_quem(text) to anon, authenticated;
 
 -- ---------- primeiros administradores da equipe ----------
 -- Só quando a equipe ainda está vazia: quem já é admin do site começa como admin do Criativo

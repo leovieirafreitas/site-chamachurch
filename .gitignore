@@ -18,3 +18,7 @@ assets/img/Culto da Família - Youtube Grande.jpeg
 # Os dados moram no banco; estes arquivos ficam só no computador.
 pacote-leo/
 supabase/criativo-dados.sql
+
+# chaves e senhas (Easypanel, Google): nunca vão para o GitHub
+.env
+.env.*

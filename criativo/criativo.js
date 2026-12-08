@@ -78,6 +78,7 @@
   const sort = { k: 'd', dir: 1 };
   // período na tela: t = 'ano' | 'mes' | 'sem' | 'semdata'; w = segunda-feira da semana
   let per = mesAtual();
+  let viewAntes = view; // a vista dos materiais que estava aberta antes de entrar no Google Drive
 
   function mesAtual() { const d = new Date(); return { t: 'mes', y: d.getFullYear(), m: d.getMonth(), w: null }; }
   function semanaDeHoje() { const d = new Date(); return { t: 'sem', y: d.getFullYear(), m: d.getMonth(), w: iso(segunda(d)) }; }
@@ -429,6 +430,7 @@
   function mostrarApp() {
     $('boot').hidden = true; $('login').hidden = true; $('app').hidden = false;
     setSync('ok');
+    drvIniciar();
     if (!eu.nome) pedirNome(true);
   }
 
@@ -478,13 +480,18 @@
   }
   function irPara(p) {
     per = p;
+    if (view === 'drive') view = viewAntes;
     render();
     const h = hashDe(per);
     if (location.hash !== h) location.hash = h; // o botão "voltar" do navegador volta ao período anterior
   }
   window.addEventListener('hashchange', () => {
+    const dv = drvDoHash();
+    if (dv && drv.pode === true) { if (view !== 'drive' || dv.d !== drv.d || dv.p !== drv.p) drvAbrir(dv.d, dv.p, true); return; }
+    const saiu = view === 'drive';
+    if (saiu) view = viewAntes;
     const p = perDoHash();
-    if (p && hashDe(p) !== hashDe(per)) { per = p; render(); }
+    if (p && hashDe(p) !== hashDe(per)) { per = p; render(); } else if (saiu) render();
   });
   // anterior / próximo, no nível que está na tela
   function passo(dir) {
@@ -597,7 +604,7 @@
     b += `<select id="sSem" aria-label="Semana"${mesOn ? '' : ' disabled'}><option value="">Mês inteiro</option>`;
     if (mesOn) semanas(y, per.m).forEach((sm) => { b += `<option value="${sm.a}"${per.t === 'sem' && per.w === sm.a ? ' selected' : ''}>Semana ${sm.n} · ${fmt(sm.a)} a ${fmt(sm.b)}</option>`; });
     b += `</select><button class="pbtn" data-per="hoje">Hoje</button><button class="pbtn${per.t === 'semdata' ? ' on' : ''}" data-per="semdata">Sem data (${semData})</button>`;
-    $('perBar').innerHTML = b;
+    $('perBar').innerHTML = b; dd($('perBar'));
   }
 
   // abas de campanha (só as que têm material no período) e, na lateral, Calendário e Campanhas
@@ -812,6 +819,7 @@
 
   function renderMenu() {
     $('pMore').innerHTML = `<div class="item"><b>${esc(nomeDe(eu))}</b><br>${esc(eu.email || '')} · ${papelDe(eu)}</div>`
+      + (drv.pode === true ? '<div class="hd">Arquivos</div><button data-drv-d="" data-drv-p="">Google Drive</button>' : '')
       + '<div class="hd">Time</div><button data-acao="equipe">Meu time</button><button data-acao="camps">Campanhas</button><button data-acao="nome">Meu nome</button>'
       + '<div class="hd">Ações</div><button data-acao="resumo">Copiar resumo</button><button data-acao="exportar">Copiar dados</button>'
       + (admin() ? '<button data-acao="importar">Importar dados</button>' : '')
@@ -826,11 +834,162 @@
     if (view === 'camp') filt = ''; // em Campanhas cada campanha já é uma coluna
     if (filt && !camps.some((c) => c.id === filt)) filt = '';
     if (fQuem && !pessoa(fQuem)) fQuem = '';
-    const quadro = view === 'board' || view === 'camp';
-    renderTopo(); renderLado(); renderCamps(); renderChips(); renderAvisos(); renderMenu();
-    $('vBoard').hidden = !quadro; $('vList').hidden = view !== 'list'; $('vCal').hidden = view !== 'cal';
+    const quadro = view === 'board' || view === 'camp', noDrive = view === 'drive';
+    // saiu do Drive por outro caminho: o endereço volta a ser o do período, sem criar um passo no "voltar"
+    // (enquanto ainda não se sabe se a pessoa vê o Drive, o endereço fica: é ele que reabre a pasta ao recarregar)
+    if (!noDrive && location.hash.startsWith('#drive') && (!DRV_URL || drv.pode !== null)) history.replaceState(null, '', hashDe(per));
+    renderTopo(); renderLado(); renderCamps(); renderDriveLado(); renderChips(); renderAvisos(); renderMenu();
+    $('vBoard').hidden = !quadro; $('vList').hidden = view !== 'list'; $('vCal').hidden = view !== 'cal'; $('vDrive').hidden = !noDrive;
+    document.querySelector('.main').classList.toggle('em-drive', noDrive);
     Array.from($('views').children).forEach((b) => { b.className = b.getAttribute('data-v') === view ? 'on' : ''; });
-    if (quadro) renderBoard(); else if (view === 'list') renderList(); else renderCal();
+    if (noDrive) renderDrive(); else if (quadro) renderBoard(); else if (view === 'list') renderList(); else renderCal();
+  }
+
+  /* =========================================================
+     Google Drive: as pastas na lateral e os arquivos de cada pasta.
+     Quem lê o Drive é o serviço da pasta drive/ (rclone, no Easypanel): a página só pede a lista,
+     mandando a sessão de quem está logado. É só leitura: clicar num arquivo abre o Google Drive.
+     ========================================================= */
+  const DRV_URL = String(CFG.driveUrl || '').replace(/\/+$/, '');
+  // pode: null = ainda não sei, true = vê, false = não vê, 'erro' = o serviço não respondeu, 'config' = falta ligar a conta do Google
+  const drv = { pode: null, raiz: [], drives: [], d: '', p: '', itens: null, erro: '', cortado: false, n: 0 };
+  const drvGuardado = new Map(); // "drive|caminho" -> { em, itens, cortado }
+  const drvLinks = new Map();    // "drive|caminho" -> endereço da pasta no Google Drive
+  const svg = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+  const FOLHA = '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>';
+  const ICO_DRV = {
+    pasta: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
+    drive: svg('<rect x="3" y="5" width="18" height="6" rx="2"/><rect x="3" y="13" width="18" height="6" rx="2"/><path d="M7 8h.01M7 16h.01"/>'),
+    imagem: svg('<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5-5 4 4 3-3 4 4"/>'),
+    video: svg('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>'),
+    audio: svg('<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>'),
+    pdf: svg(FOLHA + '<path d="M9 13h6M9 17h4"/>'),
+    doc: svg(FOLHA + '<path d="M9 13h6M9 17h4"/>'),
+    planilha: svg('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M4 15h16M10 4v16"/>'),
+    apresentacao: svg('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8"/>'),
+    design: svg('<path d="M12 21a9 9 0 1 1 9-9c0 2-1.5 3-3.5 3H15a2 2 0 0 0-1.5 3.3c.6.8.1 2.7-1.5 2.7z"/><path d="M7.5 12h.01M9.5 8h.01M14.5 7.5h.01"/>'),
+    desenho: svg('<path d="M12 21a9 9 0 1 1 9-9c0 2-1.5 3-3.5 3H15a2 2 0 0 0-1.5 3.3c.6.8.1 2.7-1.5 2.7z"/><path d="M7.5 12h.01M9.5 8h.01M14.5 7.5h.01"/>'),
+    zip: svg(FOLHA + '<path d="M10 11h2M10 14h2M10 17h2"/>'),
+    outro: svg(FOLHA),
+  };
+  const TIPO_DRV = { imagem: 'Imagem', video: 'Vídeo', audio: 'Áudio', pdf: 'PDF', doc: 'Documento', planilha: 'Planilha', apresentacao: 'Apresentação', design: 'Arquivo de design', desenho: 'Desenho', zip: 'Compactado', outro: 'Arquivo' };
+  const tamanho = (b) => {
+    if (typeof b !== 'number' || b < 0) return '';
+    const u = ['bytes', 'KB', 'MB', 'GB', 'TB']; let i = 0, v = b;
+    while (v >= 1000 && i < u.length - 1) { v /= 1000; i++; }
+    return (i === 0 ? String(v) : v.toLocaleString('pt-BR', { maximumFractionDigits: v < 10 ? 1 : 0 })) + ' ' + u[i];
+  };
+  const diaDe = (ts) => { const d = new Date(ts); return isNaN(d) ? '' : `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()}`; };
+  const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+
+  // endereço da página: #drive, #drive/Pasta/Subpasta, #drive@códigoDoDrive/Pasta
+  const drvHash = (d, p) => '#drive' + (d ? '@' + d : '') + (p ? '/' + p.split('/').map(encodeURIComponent).join('/') : '');
+  function drvDoHash() {
+    const m = /^#drive(?:@([A-Za-z0-9_-]+))?(?:\/(.*))?$/.exec(location.hash);
+    if (!m) return null;
+    try { return { d: m[1] || '', p: m[2] ? m[2].split('/').map(decodeURIComponent).join('/') : '' }; } catch { return { d: '', p: '' }; }
+  }
+  async function drvPedir(d, p, novo) {
+    try {
+      const r = await fetch(DRV_URL + '/listar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: sess && sess.token, d, p, novo: !!novo }) });
+      const j = await r.json().catch(() => null);
+      return j && typeof j === 'object' ? j : { ok: false, erro: 'drive' };
+    } catch { return { ok: false, erro: 'rede' }; }
+  }
+  function drvGuardar(d, p, r) {
+    const itens = Array.isArray(r.itens) ? r.itens : [];
+    drvGuardado.set(d + '|' + p, { em: Date.now(), itens, cortado: r.cortado === true });
+    itens.forEach((x) => { if (x.pasta && x.link) drvLinks.set(d + '|' + x.c, x.link); });
+    if (!d && !p) { drv.raiz = itens.filter((x) => x.pasta); drv.drives = Array.isArray(r.drives) ? r.drives : []; }
+    return drvGuardado.get(d + '|' + p);
+  }
+  // ao entrar no painel: pergunta ao serviço se esta pessoa vê o Drive e já traz as pastas da lateral
+  async function drvIniciar() {
+    if (view === 'drive') view = viewAntes;
+    drv.pode = null; drv.raiz = []; drv.drives = []; drv.itens = null; drv.erro = ''; drv.n++;
+    drvGuardado.clear(); drvLinks.clear();
+    if (!DRV_URL) return;
+    const meu = drv.n, r = await drvPedir('', '', false);
+    if (meu !== drv.n) return;
+    if (r.ok) { drv.pode = true; drvGuardar('', '', r); } else drv.pode = r.erro === 'permissao' || r.erro === 'sessao' ? false : r.erro === 'config' ? 'config' : 'erro';
+    const dv = drv.pode === true ? drvDoHash() : null;
+    if (dv) drvAbrir(dv.d, dv.p, true); else render();
+  }
+  async function drvAbrir(d, p, semEndereco, novo) {
+    if (drv.pode !== true) return;
+    if (view !== 'drive') { viewAntes = view; view = 'drive'; }
+    drv.d = d; drv.p = p;
+    const meu = ++drv.n, g = drvGuardado.get(d + '|' + p);
+    if (!semEndereco && location.hash !== drvHash(d, p)) location.hash = drvHash(d, p); // o "voltar" do navegador volta à pasta anterior
+    if (g && !novo && Date.now() - g.em < 60000) { drv.itens = g.itens; drv.cortado = g.cortado; drv.erro = ''; render(); return; }
+    drv.itens = null; drv.erro = ''; render();
+    const r = await drvPedir(d, p, novo);
+    if (meu !== drv.n) return; // a pessoa já abriu outra pasta
+    if (r.ok) { const x = drvGuardar(d, p, r); drv.itens = x.itens; drv.cortado = x.cortado; } else drv.erro = r.erro || 'drive';
+    render();
+  }
+
+  function renderDriveLado() {
+    const sec = $('drvSec'), nav = $('drvNav');
+    const mostra = !!DRV_URL && (drv.pode === true || ((drv.pode === 'erro' || drv.pode === 'config') && admin())); // problema no serviço: só o admin fica sabendo
+    sec.hidden = !mostra; nav.hidden = !mostra;
+    if (!mostra) { nav.innerHTML = ''; return; }
+    $('drvSec').querySelector('.mini').hidden = drv.pode !== true;
+    if (drv.pode === 'config') { nav.innerHTML = '<p class="drv-aviso">Falta conectar a conta do Google.</p>'; return; }
+    if (drv.pode === 'erro') { nav.innerHTML = '<button class="nv mais" data-drv-novo>Não carregou. Tentar de novo</button>'; return; }
+    const max = 8, aqui = view === 'drive';
+    let h = drv.raiz.slice(0, max).map((f) => {
+      const on = aqui && !drv.d && (drv.p === f.c || drv.p.startsWith(f.c + '/'));
+      return `<button class="nv ic drv${on ? ' on' : ''}" data-drv-d="" data-drv-p="${esc(f.c)}" title="${esc(f.n)}">${ICO_DRV.pasta}<b>${esc(f.n)}</b></button>`;
+    }).join('');
+    if (drv.raiz.length > max) h += `<button class="nv mais" data-drv-d="" data-drv-p="">Ver todas (${drv.raiz.length})</button>`;
+    h += drv.drives.map((x) => `<button class="nv ic drv${aqui && drv.d === x.id ? ' on' : ''}" data-drv-d="${esc(x.id)}" data-drv-p="" title="Drive compartilhado: ${esc(x.n)}">${ICO_DRV.drive}<b>${esc(x.n)}</b></button>`).join('');
+    nav.innerHTML = h || '<button class="nv mais" data-drv-d="" data-drv-p="">Nenhuma pasta ainda</button>';
+  }
+
+  function renderDrive() {
+    const partes = drv.p ? drv.p.split('/') : [], dr = drv.d ? drv.drives.find((x) => x.id === drv.d) : null;
+    const nomeDr = dr ? dr.n : drv.d ? 'Drive compartilhado' : '';
+    // caminho no topo: cada pedaço volta para aquela pasta
+    let c = '<button class="cr1" data-drv-volta>Criativo</button><span class="cr1">/</span>';
+    c += partes.length || drv.d ? '<button data-drv-d="" data-drv-p="">Google Drive</button><span>/</span>' : '<b>Google Drive</b>';
+    if (drv.d) c += partes.length ? `<button data-drv-d="${esc(drv.d)}" data-drv-p="">${esc(nomeDr)}</button><span>/</span>` : `<b>${esc(nomeDr)}</b>`;
+    partes.forEach((n, i) => {
+      c += i === partes.length - 1 ? `<b>${esc(n)}</b>` : `<button data-drv-d="${esc(drv.d)}" data-drv-p="${esc(partes.slice(0, i + 1).join('/'))}">${esc(n)}</button><span>/</span>`;
+    });
+    $('crumb').innerHTML = c;
+    $('h1').textContent = partes.length ? partes[partes.length - 1] : nomeDr || 'Google Drive';
+
+    const itens = drv.itens || [], pastas = itens.filter((x) => x.pasta).length, arqs = itens.length - pastas;
+    const outros = !drv.d && !drv.p ? drv.drives : [];
+    $('sub').textContent = drv.erro ? '' : drv.itens === null ? 'Carregando…'
+      : [pastas ? plural(pastas, 'pasta', 'pastas') : '', arqs ? plural(arqs, 'arquivo', 'arquivos') : '', outros.length ? plural(outros.length, 'drive compartilhado', 'drives compartilhados') : ''].filter(Boolean).join(' · ') || 'Pasta vazia';
+
+    const acima = partes.length ? partes.slice(0, -1).join('/') : null;
+    const link = drvLinks.get(drv.d + '|' + drv.p) || (drv.d && !drv.p ? 'https://drive.google.com/drive/folders/' + encodeURIComponent(drv.d) : '');
+    $('drvBar').innerHTML = '<button class="pbtn" data-drv-volta>← Materiais</button>'
+      + (acima !== null ? `<button class="pbtn" data-drv-d="${esc(drv.d)}" data-drv-p="${esc(acima)}">↑ Pasta acima</button>` : drv.d ? '<button class="pbtn" data-drv-d="" data-drv-p="">↑ Google Drive</button>' : '')
+      + '<span class="sp"></span><button class="pbtn" data-drv-novo>Atualizar</button>'
+      + (link ? `<a class="pbtn" href="${esc(link)}" target="_blank" rel="noopener" data-stop="1">Abrir no Google Drive ↗</a>` : '');
+
+    let h;
+    if (drv.erro === 'nao_encontrado') h = '<p class="drv-msg">Esta pasta não existe mais ou mudou de nome.<br><button class="lk" data-drv-d="" data-drv-p="">Voltar ao início do Drive</button></p>';
+    else if (drv.erro) h = `<p class="drv-msg">${drv.erro === 'permissao' ? 'Você não tem permissão para ver o Google Drive.' : 'Não foi possível abrir o Google Drive agora.'}<br><button class="lk" data-drv-novo>Tentar de novo</button></p>`;
+    else if (drv.itens === null) h = '<p class="drv-msg">Carregando…</p>';
+    else {
+      h = itens.map((x) => {
+        if (x.pasta) return `<button class="drv-it pasta" data-drv-d="${esc(drv.d)}" data-drv-p="${esc(x.c)}"><span class="drv-ic">${ICO_DRV.pasta}</span><span class="drv-tx"><b>${esc(x.n)}</b><small>Pasta</small></span><i class="vai">›</i></button>`;
+        const meta = [(TIPO_DRV[x.k] || TIPO_DRV.outro) + (x.google ? ' Google' : ''), tamanho(x.tam), x.mod ? diaDe(x.mod) : ''].filter(Boolean).join(' · ');
+        const dentro = `<span class="drv-ic">${ICO_DRV[x.k] || ICO_DRV.outro}</span><span class="drv-tx"><b>${esc(x.n)}</b><small>${esc(meta)}</small></span>`;
+        return /^https:\/\/drive\.google\.com\//.test(x.link || '')
+          ? `<a class="drv-it" href="${esc(x.link)}" target="_blank" rel="noopener" data-stop="1" title="Abrir no Google Drive">${dentro}<i class="vai">↗</i></a>`
+          : `<div class="drv-it">${dentro}</div>`;
+      }).join('');
+      if (outros.length) h += '<div class="drv-sec">Drives compartilhados</div>' + outros.map((x) => `<button class="drv-it pasta" data-drv-d="${esc(x.id)}" data-drv-p=""><span class="drv-ic">${ICO_DRV.drive}</span><span class="drv-tx"><b>${esc(x.n)}</b><small>Drive compartilhado</small></span><i class="vai">›</i></button>`).join('');
+      if (!h) h = '<p class="drv-msg">Esta pasta está vazia.</p>';
+      if (drv.cortado) h += '<p class="drv-msg">A pasta tem mais itens do que cabe aqui. Abra no Google Drive para ver todos.</p>';
+    }
+    $('drvList').innerHTML = h;
   }
 
   /* =========================================================
@@ -888,6 +1047,126 @@
     });
   }
 
+  /* ---------- caixas de escolha (campanha, andamento, prioridade, período, papel) ----------
+     A lista que o navegador abre num <select> não aceita estilo. Então o <select> continua na página,
+     escondido, só guardando o valor (o resto do código lê e escuta ele como antes), e quem aparece é
+     um botão com uma lista no visual do Criativo. */
+  const DD_SETA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+  const DD_OK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  let ddDe = null;   // o <select> que está com a lista aberta
+  let ddPop = null;  // a lista (uma só, que muda de lugar)
+  let ddBusca = '', ddBuscaT = null, ddEsc = false; // ddEsc: o Esc desta tecla já fechou a lista
+  const ddBtn = (sel) => { const b = sel.nextElementSibling; return b && b.classList.contains('dd') ? b : null; };
+  const semAcento = (s) => s.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  function ddPintar(sel) {
+    const b = ddBtn(sel); if (!b) return;
+    const o = sel.options[sel.selectedIndex], txt = o ? o.textContent : '';
+    if (b.firstElementChild.textContent !== txt) b.firstElementChild.textContent = txt;
+    b.disabled = sel.disabled;
+    b.setAttribute('aria-label', (b.dataset.nome ? b.dataset.nome + ': ' : '') + txt);
+  }
+  // monta (uma vez só) e atualiza as caixas de escolha que estiverem dentro de "raiz"
+  function dd(raiz) {
+    if (ddDe && !ddDe.isConnected) ddFechar();
+    raiz.querySelectorAll('select').forEach((sel) => {
+      if (!ddBtn(sel)) {
+        const b = document.createElement('button'), rot = sel.id ? document.querySelector(`label[for="${sel.id}"]`) : null;
+        b.type = 'button'; b.className = ('dd ' + sel.className).trim();
+        b.innerHTML = '<span></span>' + DD_SETA;
+        b.setAttribute('aria-haspopup', 'listbox'); b.setAttribute('aria-expanded', 'false');
+        b.dataset.nome = sel.getAttribute('aria-label') || (rot ? rot.textContent : '');
+        if (sel.id) { b.id = sel.id + 'b'; if (rot) rot.htmlFor = b.id; }
+        sel.classList.add('ddn'); sel.tabIndex = -1; sel.setAttribute('aria-hidden', 'true');
+        sel.after(b);
+      }
+      ddPintar(sel);
+    });
+  }
+  // põe a lista embaixo do botão; sem espaço embaixo, ela abre para cima
+  function ddLugar() {
+    const b = ddDe && ddBtn(ddDe); if (!b) return;
+    const r = b.getBoundingClientRect(), vw = document.documentElement.clientWidth, vh = window.innerHeight;
+    if (r.bottom < 0 || r.top > vh) { ddFechar(); return; }
+    const st = ddPop.style, rolado = ddPop.scrollTop;
+    st.minWidth = Math.min(r.width, vw - 16) + 'px'; st.maxHeight = 'none'; st.left = '0px'; st.top = '0px';
+    const o = ddPop.getBoundingClientRect(); // onde cai o canto (0,0) da lista: dentro de uma janela pode não ser o canto da tela
+    const baixo = vh - r.bottom - 14, cima = r.top - 14, sobe = o.height > baixo && cima > baixo;
+    const alt = Math.min(o.height, 320, Math.max(sobe ? cima : baixo, 96));
+    let x = r.left; if (x + o.width > vw - 8) x = r.right - o.width;
+    st.maxHeight = alt + 'px';
+    st.left = (Math.max(8, x) - o.left) + 'px';
+    st.top = ((sobe ? r.top - 6 - alt : r.bottom + 6) - o.top) + 'px';
+    ddPop.scrollTop = rolado;
+  }
+  function ddFechar(foco) {
+    if (!ddDe) return;
+    const b = ddBtn(ddDe); ddDe = null;
+    try { if (ddPop.hidePopover) ddPop.hidePopover(); } catch { /* já estava fechada */ }
+    ddPop.hidden = true; ddPop.innerHTML = '';
+    if (b) { b.setAttribute('aria-expanded', 'false'); if (foco && b.isConnected) b.focus(); }
+  }
+  function ddAbrir(sel) {
+    const b = ddBtn(sel); if (!b || b.matches(':disabled')) return;
+    ddFechar(); fecharPk(); closePops();
+    if (!ddPop) {
+      ddPop = document.createElement('div'); ddPop.className = 'ddpop'; ddPop.setAttribute('role', 'listbox'); ddPop.hidden = true;
+      // quando o navegador tem, a lista sobe para a camada de cima da tela e nenhuma janela corta ela
+      if ('popover' in ddPop) ddPop.setAttribute('popover', 'manual');
+    }
+    (sel.closest('dialog') || document.body).appendChild(ddPop); // dentro da janela aberta, senão ela não deixa tocar
+    ddPop.setAttribute('aria-label', b.dataset.nome || 'Opções');
+    ddPop.innerHTML = Array.from(sel.options).map((o, i) => `<button type="button" role="option" data-ddi="${i}" aria-selected="${o.selected}"${o.selected ? ' class="on"' : ''}${o.disabled ? ' disabled' : ''}><span>${esc(o.textContent)}</span>${DD_OK}</button>`).join('');
+    ddDe = sel; ddPop.hidden = false;
+    try { if (ddPop.showPopover) ddPop.showPopover(); } catch { /* fica como caixa comum, por cima da página */ }
+    b.setAttribute('aria-expanded', 'true');
+    ddLugar();
+    const on = ddPop.querySelector('.on') || ddPop.firstElementChild;
+    if (on) { on.focus({ preventScroll: true }); ddPop.scrollTop = Math.max(0, on.offsetTop - (ddPop.clientHeight - on.offsetHeight) / 2); }
+  }
+  function ddEscolher(i) {
+    const sel = ddDe; if (!sel) return;
+    const mudou = sel.selectedIndex !== i;
+    ddFechar(true);
+    if (mudou) { sel.selectedIndex = i; ddPintar(sel); sel.dispatchEvent(new Event('change', { bubbles: true })); }
+  }
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest ? e.target : null;
+    if (!t) { ddFechar(); return; }
+    const op = t.closest('.ddpop [data-ddi]');
+    if (op) { ddEscolher(+op.getAttribute('data-ddi')); return; }
+    const b = t.closest('.dd');
+    if (b) { const sel = b.previousElementSibling, aberta = ddDe === sel; ddFechar(); if (!aberta) ddAbrir(sel); return; }
+    if (!t.closest('.ddpop')) ddFechar();
+  });
+  // teclado: setas andam pela lista, Enter ou espaço escolhem, Esc fecha, uma letra pula para a opção
+  document.addEventListener('keydown', (e) => {
+    const t = e.target;
+    ddEsc = false;
+    if (!ddDe) {
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && t.classList && t.classList.contains('dd')) { e.preventDefault(); ddAbrir(t.previousElementSibling); }
+      return;
+    }
+    const ops = Array.from(ddPop.querySelectorAll('button:not(:disabled)')), i = ops.indexOf(document.activeElement);
+    const ir = (n) => { const o = ops[Math.max(0, Math.min(ops.length - 1, n))]; if (o) o.focus(); };
+    if (e.key === 'Escape') { e.preventDefault(); ddEsc = true; setTimeout(() => { ddEsc = false; }, 0); ddFechar(true); }
+    else if (e.key === 'Tab') ddFechar(true); // o foco volta para o botão e o Tab segue dali
+    else if (e.key === 'ArrowDown') { e.preventDefault(); ir(i + 1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); ir(i < 0 ? ops.length - 1 : i - 1); }
+    else if (e.key === 'Home' || e.key === 'PageUp') { e.preventDefault(); ir(0); }
+    else if (e.key === 'End' || e.key === 'PageDown') { e.preventDefault(); ir(ops.length - 1); }
+    else if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      clearTimeout(ddBuscaT); ddBusca += semAcento(e.key); ddBuscaT = setTimeout(() => { ddBusca = ''; }, 700);
+      const achado = ops.find((o) => semAcento(o.textContent).startsWith(ddBusca));
+      if (achado) achado.focus();
+    }
+  });
+  // com a lista aberta, Esc fecha só a lista (a janela continua); janela fechada leva a lista junto
+  document.addEventListener('cancel', (e) => { if (ddDe || ddEsc) { ddEsc = false; e.preventDefault(); ddFechar(true); } }, true);
+  document.addEventListener('close', () => ddFechar(), true);
+  document.addEventListener('change', (e) => { if (e.target.tagName === 'SELECT') ddPintar(e.target); });
+  document.addEventListener('scroll', (e) => { if (ddDe && e.target !== ddPop) ddLugar(); }, true);
+  window.addEventListener('resize', ddLugar);
+
   function lerForm() {
     let k = $('fK').value.trim(); if (k && !/^https:\/\//.test(k)) k = '';
     return {
@@ -917,7 +1196,7 @@
     if (!c && (per.t === 'sem' || per.t === 'mes')) { const f = faixa(); dataNova = hoje >= f[0] && hoje <= f[1] ? hoje : (per.t === 'sem' ? f[0] : ''); }
     $('fD').value = c ? (c.d || '') : dataNova; $('fH').value = c ? (c.h || '') : '';
     fecharPk(); pintarPk();
-    $('fP').value = c ? (c.p || '') : ''; $('fO').value = c ? (c.o || '') : ''; $('fK').value = c ? (c.k || '') : ''; $('fN').value = c ? (c.n || '') : '';
+    $('fP').value = c ? (c.p || '') : ''; dd($('dlg')); $('fO').value = c ? (c.o || '') : ''; $('fK').value = c ? (c.k || '') : ''; $('fN').value = c ? (c.n || '') : '';
     const sel = new Set(c && Array.isArray(c.m) ? c.m : []);
     $('fM').innerHTML = equipe.filter((p) => (pode && !p.pend) || sel.has(p.id)).map((p) => `<button type="button" class="mchip${sel.has(p.id) ? ' on' : ''}" data-mid="${esc(p.id)}" aria-pressed="${sel.has(p.id)}">${avatar(p, 'sm')}${esc(nomeDe(p))}</button>`).join('')
       || '<span class="mvazio">Ninguém definido</span>';
@@ -1009,7 +1288,7 @@
     } else {
       h += '<p class="dsub">Para adicionar alguém, fale com um administrador do time.</p>';
     }
-    $('eqBody').innerHTML = h;
+    $('eqBody').innerHTML = h; dd($('eqBody'));
     if (adm && digitado) procurar();
   }
 
@@ -1150,7 +1429,7 @@
      ========================================================= */
   const closePops = () => document.querySelectorAll('.pop').forEach((p) => { p.hidden = true; });
   const toggle = (id) => { const p = $(id), was = p.hidden; closePops(); p.hidden = !was; };
-  const guardarUi = () => gravar(UKEY, { view, semData: comSemData });
+  const guardarUi = () => gravar(UKEY, { view: view === 'drive' ? viewAntes : view, semData: comSemData });
 
   const ACOES = {
     equipe: () => { renderEquipe(); abrir($('dEq')); },
@@ -1227,6 +1506,12 @@
     const ac = t.closest('[data-acao]');
     if (ac) { closePops(); const f = ACOES[ac.getAttribute('data-acao')]; if (f) f(); return; }
 
+    // Google Drive: abrir uma pasta, voltar aos materiais, atualizar
+    const dp = t.closest('[data-drv-p]');
+    if (dp) { closePops(); drvAbrir(dp.getAttribute('data-drv-d') || '', dp.getAttribute('data-drv-p') || ''); return; }
+    if (t.closest('[data-drv-volta]')) { view = viewAntes; render(); return; }
+    if (t.closest('[data-drv-novo]')) { if (drv.pode === true) drvAbrir(drv.d, drv.p, true, true); else drvIniciar(); return; }
+
     // lateral: quadro de um mês, outras vistas e pessoas do time
     const qd = t.closest('[data-quadro]');
     if (qd) {
@@ -1239,7 +1524,7 @@
     const vs = t.closest('[data-vista]');
     if (vs) { view = vs.getAttribute('data-vista'); guardarUi(); render(); return; }
     const ps = t.closest('[data-pessoa]');
-    if (ps) { const id = ps.getAttribute('data-pessoa'); fQuem = fQuem === id ? '' : id; render(); return; }
+    if (ps) { const id = ps.getAttribute('data-pessoa'); fQuem = fQuem === id ? '' : id; if (view === 'drive') view = viewAntes; render(); return; }
     const cv = t.closest('[data-campver]');
     if (cv) { filt = cv.getAttribute('data-campver'); view = 'board'; guardarUi(); render(); return; }
 
@@ -1397,6 +1682,7 @@
   tema(document.documentElement.getAttribute('data-theme') || 'light');
 
   /* ---------- começo ---------- */
+  dd(document);
   if (!CFG.supabaseUrl || !CFG.supabaseKey) { $('boot').textContent = 'O Criativo ainda não foi conectado ao banco de dados.'; return; }
   per = perDoHash() || mesAtual();
   if (sess && sess.token) iniciar(); else mostrarLogin(sess && sess.email, '');

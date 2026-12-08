@@ -199,6 +199,11 @@ vídeos, pautas), no estilo de um quadro do Trello. Não aparece no menu do site
   - *Admin*: também cuida do time, das campanhas e dos avisos.
 - **Data e horário do material:** o calendário e a lista de horários são do próprio Criativo (verde, mesma
   fonte), não os do navegador.
+- **Caixas de escolha:** campanha, andamento, prioridade, período (no celular) e papel abrem uma lista com o
+  visual do Criativo, não a lista do navegador. Funcionam também pelo teclado.
+- **Google Drive:** na lateral aparece "Google Drive" com as pastas. Clicar numa pasta mostra o que tem dentro;
+  clicar num arquivo abre o Google Drive em outra aba. É só leitura: o Criativo não envia, não muda e não apaga
+  nada no Drive, e nenhum arquivo fica guardado no servidor (só os nomes passam por ele).
 - **Ao mesmo tempo:** o que uma pessoa muda aparece para as outras em até 15 segundos. Se duas mexem no mesmo
   material, a segunda vê o que mudou antes de gravar por cima. Só aparece aviso se a conexão cair.
 
@@ -206,6 +211,29 @@ Arquivos: `criativo/` (página, visual e código). Banco: `supabase/criativo.sql
 novo) e `supabase/criativo-dados.sql` (carga inicial: 44 materiais, 5 campanhas e 3 avisos do painel original). Este
 último e a pasta `pacote-leo/` (o painel original) têm links do Drive, por isso ficam fora do GitHub e do site
 publicado (`.gitignore` e `.dockerignore`).
+
+### Google Drive no Criativo
+
+Quem lê o Drive é um serviço separado do site, no Easypanel: **`criativo-drive`** (código na pasta `drive/`).
+Dentro dele rodam o rclone, que fala com o Google, e um programa pequeno que confere a sessão do Criativo antes
+de responder (função `criativo_quem` no banco). O site sabe onde ele está por `driveUrl`, em `js/config.js`;
+com `driveUrl` vazio o Drive some do Criativo.
+
+Variáveis do serviço no Easypanel:
+
+| Variável | Para que serve |
+| --- | --- |
+| `DRIVE_TOKEN` | A autorização do Google gerada pelo rclone, em base64. Sem ela, o admin vê "Falta conectar a conta do Google". |
+| `SUPABASE_URL`, `SUPABASE_KEY` | O banco do site (os mesmos valores de `js/config.js`). |
+| `ORIGENS` | Endereços do site que podem chamar o serviço, separados por vírgula. |
+| `DRIVE_QUEM` | `admin` (padrão): só os admins do Criativo veem o Drive. `time`: todo o time vê. |
+| `DRIVE_PASTA_ID` | Opcional. Mostra só o que está dentro de uma pasta (o código que aparece no endereço da pasta no Drive). Vazio: o "Meu Drive" inteiro e os drives compartilhados da conta. |
+
+O que o time vê é o que a conta Google autorizada enxerga. Antes de trocar `DRIVE_QUEM` para `time`, vale
+prender o serviço a uma pasta com `DRIVE_PASTA_ID`, para ninguém ver pastas que não são do Criativo. Abrir um
+arquivo continua dependendo do acesso que a pessoa tem no próprio Google Drive.
+
+Depois de mudar uma variável, clique em **Implantar** no serviço `criativo-drive`.
 
 ## Bíblia
 

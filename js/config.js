@@ -11,5 +11,8 @@ window.CHAMA_CONFIG = {
   // Chave da YouVersion: versões só de leitura (NVI etc.) e "versículo do dia".
   // O texto e o áudio da Bíblia vêm do Bible Brain, com a chave guardada no Supabase.
   bibleKey: '8CIUKFa2HDqazT1Vu4P9kpZPZVVtZMpvZiGBzt3GDggWf3q7',
+  // Criativo: endereço do serviço do Google Drive (pasta drive/, no Easypanel). Vazio: o Drive não aparece no Criativo.
+  driveUrl: 'https://control-chamachurch-criativo-drive.rumjhv.easypanel.host',
+
   bibleVersion: 'ntlh', // versão padrão do leitor. Com áudio: 'ntlh', 'naa' ou 'nvt'. Só leitura: número da YouVersion (129 = NVI)
 };
