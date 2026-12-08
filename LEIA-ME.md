@@ -224,6 +224,7 @@ Variáveis do serviço no Easypanel:
 | Variável | Para que serve |
 | --- | --- |
 | `DRIVE_TOKEN` | A autorização do Google gerada pelo rclone, em base64. Sem ela, o admin vê "Falta conectar a conta do Google". |
+| `DRIVE_CLIENT_ID`, `DRIVE_CLIENT_SECRET` | O "aplicativo" do Google do próprio Chama Church, com o qual a autorização foi gerada (ver abaixo). |
 | `SUPABASE_URL`, `SUPABASE_KEY` | O banco do site (os mesmos valores de `js/config.js`). |
 | `ORIGENS` | Endereços do site que podem chamar o serviço, separados por vírgula. |
 | `DRIVE_QUEM` | `admin` (padrão): só os admins do Criativo veem o Drive. `time`: todo o time vê. |
@@ -234,6 +235,20 @@ prender o serviço a uma pasta com `DRIVE_PASTA_ID`, para ninguém ver pastas qu
 arquivo continua dependendo do acesso que a pessoa tem no próprio Google Drive.
 
 Depois de mudar uma variável, clique em **Implantar** no serviço `criativo-drive`.
+
+**A conta do Google.** O rclone tem um aplicativo do Google padrão, dividido com o mundo inteiro, e o Google
+costuma bloquear o login nele ("Erro 403: rate_limit_exceeded"). Por isso o Criativo usa um aplicativo próprio,
+criado uma vez no Google Cloud com uma conta do Workspace do Chama Church:
+
+1. Em `console.cloud.google.com`, criar um projeto e ativar a **Google Drive API**.
+2. Em **Google Auth Platform**, configurar o aplicativo com o público **Interno**.
+3. Em **Clientes**, criar um cliente do tipo **App para computador**. Dele saem o `DRIVE_CLIENT_ID` e o
+   `DRIVE_CLIENT_SECRET`.
+
+Para refazer o login (trocar de conta, ou se o Google cancelar a autorização), num computador com rclone:
+`rclone config create gdrive drive client_id=... client_secret=... scope=drive.readonly`. O navegador abre,
+escolhe-se a conta, e o valor de `token` que o rclone guarda vai, em base64, para `DRIVE_TOKEN`. O login só
+precisa de um computador nessa hora: depois quem conversa com o Google é o servidor, o dia inteiro.
 
 ## Bíblia
 

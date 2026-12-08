@@ -16,6 +16,10 @@
 //
 // Configuração (variáveis do serviço no Easypanel):
 //   DRIVE_TOKEN     a autorização do Google que o rclone gerou, em base64 (obrigatória)
+//   DRIVE_CLIENT_ID e DRIVE_CLIENT_SECRET
+//                   o "aplicativo" do Google do próprio Chama Church (criado no Google Cloud), com o qual a
+//                   autorização acima foi gerada. Vazios: o aplicativo padrão do rclone, que é dividido com
+//                   o mundo inteiro e o Google costuma bloquear ("rate_limit_exceeded").
 //   SUPABASE_URL    endereço do banco do site (obrigatória)
 //   SUPABASE_KEY    chave pública do banco, a mesma do js/config.js (obrigatória)
 //   ORIGENS         endereços do site que podem chamar, separados por vírgula
@@ -49,6 +53,10 @@ function lerToken() {
   } catch { return ''; }
 }
 const TOKEN = lerToken();
+// o aplicativo do Google próprio: os dois valores andam juntos (só um deles não serve)
+const APP_OK = /^[\x21-\x7e]{10,300}$/;
+const APP_ID = APP_OK.test(env.DRIVE_CLIENT_ID || '') && APP_OK.test(env.DRIVE_CLIENT_SECRET || '') ? env.DRIVE_CLIENT_ID : '';
+const APP_SEGREDO = APP_ID ? env.DRIVE_CLIENT_SECRET : '';
 const faltando = [!SUPABASE_URL && 'SUPABASE_URL', !SUPABASE_KEY && 'SUPABASE_KEY', !TOKEN && !RC_FORA && 'DRIVE_TOKEN'].filter(Boolean);
 
 /* ---------- rclone: roda aqui dentro, só para este serviço ---------- */
@@ -64,6 +72,7 @@ function ligarRclone() {
       RCLONE_CONFIG_GDRIVE_TYPE: 'drive',
       RCLONE_CONFIG_GDRIVE_SCOPE: 'drive.readonly',
       RCLONE_CONFIG_GDRIVE_TOKEN: TOKEN,
+      ...(APP_ID ? { RCLONE_CONFIG_GDRIVE_CLIENT_ID: APP_ID, RCLONE_CONFIG_GDRIVE_CLIENT_SECRET: APP_SEGREDO } : {}),
     },
   });
   filho.on('spawn', () => { vivo = true; setTimeout(() => { if (vivo) quedas = 0; }, 60000); });
@@ -222,7 +231,7 @@ const srv = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x').pathname.replace(/\/+$/, '') || '/';
     if (req.method === 'OPTIONS') return responder(req, res, 204);
     if (req.method === 'GET' && (url === '/' || url === '/saude')) {
-      return responder(req, res, 200, { ok: true, servico: 'criativo-drive', rclone: vivo, configurado: !faltando.length, quem: QUEM });
+      return responder(req, res, 200, { ok: true, servico: 'criativo-drive', rclone: vivo, configurado: !faltando.length, quem: QUEM, app: APP_ID ? 'proprio' : 'rclone' });
     }
     if (req.method !== 'POST' || url !== '/listar') return responder(req, res, 404, { ok: false, erro: 'nao_encontrado' });
     if (demais(req)) return responder(req, res, 429, { ok: false, erro: 'muitos_pedidos' });
