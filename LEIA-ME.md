@@ -201,7 +201,9 @@ vídeos, pautas), no estilo de um quadro do Trello. Não aparece no menu do site
   fonte), não os do navegador.
 - **Caixas de escolha:** campanha, andamento, prioridade, período (no celular) e papel abrem uma lista com o
   visual do Criativo, não a lista do navegador. Funcionam também pelo teclado.
-- **Google Drive:** na lateral aparece "Google Drive" com as pastas. Clicar numa pasta mostra o que tem dentro;
+- **Google Drive:** na lateral aparece "Google Drive" com dois grupos que abrem e fecham: **Meu Drive** (as pastas
+  da conta) e **Drives compartilhados** (os drives do Workspace, onde o time trabalha). O painel lembra quais
+  ficaram abertos. Clicar numa pasta mostra o que tem dentro;
   clicar num arquivo abre o Google Drive em outra aba. É só leitura: o Criativo não envia, não muda e não apaga
   nada no Drive, e nenhum arquivo fica guardado no servidor (só os nomes passam por ele).
 - **Ao mesmo tempo:** o que uma pessoa muda aparece para as outras em até 15 segundos. Se duas mexem no mesmo
