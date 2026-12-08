@@ -353,7 +353,21 @@ dialog.wide{width:min(640px,94vw)}
 .nv.pes b{flex:1;min-width:0;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nv.pes.on b{font-weight:600}
 .nv.pes span{flex:none;font-weight:500}
-.side-user{margin:auto -16px 0;padding:10px 12px 12px;border-top:1px solid var(--line);position:sticky;bottom:0;background:var(--bg);display:flex;align-items:center;gap:4px;z-index:1}
+/* rodapé da lateral: o espaço do Google Drive e, embaixo, quem está logado (fica sempre à vista) */
+.side-pe{margin:auto -16px 0;border-top:1px solid var(--line);position:sticky;bottom:0;background:var(--bg);z-index:1}
+.side-user{padding:10px 12px 12px;display:flex;align-items:center;gap:4px}
+.side-esp{padding:13px 18px 2px}
+.side-esp+.side-user{padding-top:8px}
+.esp-t{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.esp-t b{flex:1;min-width:0;font-weight:500;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.esp-t span{flex:none;font-weight:600}
+.esp-b{height:6px;border-radius:99px;background:var(--line);overflow:hidden;margin:8px 0 6px}
+.esp-b i{display:block;height:100%;border-radius:99px;background:var(--green);transition:width .4s}
+.esp-b.quase i{background:#d99a00}
+.esp-b.cheio i{background:var(--accent)}
+.esp-m small{display:block;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.pop .item.esp-m{padding-top:4px}
+.esp-m .esp-b{margin:4px 0 7px}
 .su-eu{flex:1;min-width:0;display:flex;align-items:center;gap:10px;text-align:left;padding:6px;border-radius:12px}
 .su-eu:hover,.su-sair:hover{background:var(--soft)}
 .su-eu span{min-width:0;line-height:1.3}
@@ -385,6 +399,62 @@ dialog.wide{width:min(640px,94vw)}
 .campos:disabled .mchip{cursor:default}
 .campos:disabled ::placeholder{color:transparent;-webkit-text-fill-color:transparent}
 .fld .abrir{align-self:flex-start;margin-top:2px}
+/* link da arte: o campo, o botão de escolher a pasta e, embaixo, a pasta escolhida com os dois atalhos */
+.arte-l{display:flex;gap:8px}
+.arte-l input{flex:1;min-width:0}
+.arte-b{flex:none;display:inline-flex;align-items:center;gap:8px;height:auto;min-height:42px;padding:0 14px;border-radius:12px;white-space:nowrap}
+.arte-b svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:var(--gtext)}
+.arte{display:flex;align-items:center;gap:10px 12px;flex-wrap:wrap}
+.arte.pasta{border:1px solid var(--line);border-radius:14px;padding:10px 12px;background:var(--bg);margin-top:3px}
+.arte.pasta .drv-ic,.ps-ab .drv-ic,.ps-fim .drv-ic{background:var(--gsoft);color:var(--gtext)}
+.arte-tx{flex:1 1 150px;min-width:0;line-height:1.3}
+.arte-tx b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.arte-tx small{display:block;color:var(--muted);font-size:12px}
+.arte .arte-a{flex:none;white-space:nowrap;text-decoration:none}
+.arte .b2{display:inline-flex;align-items:center;height:34px;padding:0 14px;font-size:13px}
+.arte .lk:hover{text-decoration:underline}
+[aria-busy="true"]{opacity:.55;pointer-events:none}
+/* no cartão: a etiqueta com o nome da pasta abre a pasta aqui dentro */
+.tag.pasta{min-width:0;color:var(--gtext);background:var(--gsoft)}
+.tag.pasta:hover{filter:brightness(.96)}
+.tag.pasta svg{width:12px;height:12px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tag.pasta span{min-width:0;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* janela de escolher a pasta da arte */
+dialog.pasta{width:min(640px,94vw);height:min(700px,88vh);overflow:hidden}
+dialog.pasta[open]{display:flex;flex-direction:column}
+.ps-top{flex:none;padding:20px 20px 12px;border-bottom:1px solid var(--line)}
+.ps-top h2{font-size:19px;font-weight:600;letter-spacing:-.01em}
+.ps-top .search{height:44px;background:var(--bg);margin-top:8px}
+.ps-top .search input::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}
+.ps-cam{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin-top:12px;min-height:20px;font-size:12.5px;color:var(--muted)}
+.ps-cam button{color:var(--muted);font-weight:500}
+.ps-cam button:hover{color:var(--text);text-decoration:underline}
+.ps-cam b{color:var(--text);font-weight:600}
+.ps-list{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:6px 10px 12px;scrollbar-width:thin}
+.ps-list .sec{padding:14px 10px 6px}
+.ps-list .drv-msg small{font-size:12.5px}
+.ps-it{display:flex;align-items:center;border-radius:12px}
+.ps-it:hover{background:var(--soft)}
+.ps-ab{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:7px 6px 7px 10px;border-radius:12px;text-align:left}
+.ps-ab:focus-visible{outline-offset:-2px}
+.ps-tx{flex:1;min-width:0;line-height:1.3}
+.ps-tx b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ps-tx small{display:block;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ps-ab .vai{flex:none;width:16px;text-align:center;font-style:normal;color:var(--muted)}
+.ps-es{flex:none;height:32px;padding:0 14px;margin:0 8px 0 4px;font-size:13px}
+.ps-es:hover{background:var(--ink);border-color:var(--ink);color:var(--ink-fg)}
+.ps-arqs{margin:10px 10px 0;padding-top:12px;border-top:1px solid var(--line)}
+.ps-it+.ps-arqs{margin-top:12px}
+.ps-arqs:first-child{border-top:0;padding-top:6px}
+.ps-arqs small{display:block;color:var(--muted);font-size:12.5px}
+.ps-fotos{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.ps-foto{position:relative;width:64px;height:64px;border-radius:10px;background:var(--soft);color:var(--muted);display:grid;place-items:center;overflow:hidden;font-size:12.5px;font-weight:600}
+.ps-foto>svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ps-fim{flex:none;display:flex;align-items:center;gap:12px;padding:12px 20px;border-top:1px solid var(--line)}
+.ps-fim .ps-tx b{font-weight:600}
+.ps-dica{flex:1;min-width:0;color:var(--muted);font-size:12.5px;line-height:1.4}
+.ps-fim .b1,.ps-fim .b2{flex:none}
 .trava{display:flex;align-items:center;gap:9px;background:var(--soft);border-radius:12px;padding:10px 12px;font-size:13px;color:var(--muted);margin:-4px 0 16px}
 .trava svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .mvazio{color:var(--muted);font-size:13px}
@@ -579,6 +649,18 @@ button.pill.gdp:hover{border-color:var(--line2);background:var(--soft)}
   .drv-bx0{display:none}
   .drv-tile .drv-bx{width:40px;height:40px}
   .drv-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .arte-l{flex-direction:column}
+  .arte.pasta .arte-tx{flex:1 1 calc(100% - 64px)}
+  .arte .arte-a{flex:1;display:inline-flex;align-items:center;justify-content:center;min-height:40px;text-align:center}
+  .arte .b2{height:40px}
+  dialog.pasta{width:100vw;max-width:100vw;height:90dvh;max-height:90dvh;overflow:hidden}
+  .ps-top{padding:16px 16px 10px}
+  .ps-list{padding:4px 6px 10px}
+  .ps-es{height:40px;margin-right:4px}
+  .ps-ab{padding:9px 4px 9px 8px}
+  .ps-fim{padding:12px 16px;flex-wrap:wrap}
+  .ps-fim .b1{flex:1 1 100%;height:44px}
+  .ps-foto{width:56px;height:56px}
   dialog.ver{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0;margin:0}
   .vr-top{flex-wrap:wrap;padding:10px 10px 10px 14px}
   .vr-t{flex-basis:calc(100% - 44px);order:-2}

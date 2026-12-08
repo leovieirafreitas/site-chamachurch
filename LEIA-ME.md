@@ -217,6 +217,25 @@ vídeos, pautas), no estilo de um quadro do Trello. Não aparece no menu do site
   - *Cada pessoa vê as pastas que o admin escolher*, em **Meu time** → botão "Drive" da pessoa: **Tudo**, **Só o
     que eu escolher** (marca os drives compartilhados e as pastas do Meu Drive) ou **Nada**. A pessoa vê cada
     item marcado e tudo o que está dentro dele. A mudança vale em até meio minuto. Admin sempre vê tudo.
+  - *Pasta da arte no material:* na janela do material, ao lado de "Link da arte", o botão **Escolher pasta**
+    abre os drives e as pastas ali mesmo. Dá para navegar (clicar no nome abre a pasta e mostra o que tem dentro)
+    ou **buscar pelo nome** da pasta, e então **Escolher** / **Usar esta pasta**. O link da pasta entra sozinho no
+    campo. Depois, no material e no cartão, a pasta aparece com o nome e dois caminhos: **Abrir aqui** (mostra a
+    pasta dentro do Criativo) e **Abrir no Google Drive ↗**. Colar um link de pasta à mão também funciona; link
+    de arquivo segue como "Abrir arte ↗". Cada pessoa só encontra e abre as pastas que pode ver. A busca olha o
+    começo de cada palavra do nome (é assim que o Google busca): "design" acha "Design antigo", "sign" não.
+    Maiúscula não importa. Sem acento também acha, desde que a palavra esteja inteira: "videos" acha "Vídeos",
+    "vide" não.
+  - *Espaço:* embaixo na lateral, em cima do nome de quem está logado, uma barra mostra quanto do Drive já foi
+    usado e o total ("9,57 TB de 100 TB usados"). No celular ela fica no menu "Mais ações". O número é o que o
+    Google informa para a conta ligada ao Criativo; em conta de organização, vale para a organização inteira
+    (Drive, e-mail e fotos). Atualiza a cada 10 minutos.
+  - *Aparece na hora:* a parte do Drive na lateral e a barra de espaço não esperam o serviço responder. O
+    navegador guarda como o começo do Drive estava da última vez (as entradas, as pastas do começo e o número do
+    espaço), mostra isso assim que o painel abre e confere com o serviço por trás. O admin vê as duas entradas
+    até na primeira vez. Pasta que já foi aberta reaparece na hora e é conferida por trás; parar o mouse em cima
+    de uma pasta (ou encostar o dedo) já vai buscando a lista dela. Essa lembrança fica só no aparelho, é de quem
+    está logado e some ao sair. Ela não libera nada: cada pedido continua sendo conferido pelo serviço.
   - É só leitura: o Criativo não envia, não muda e não apaga nada no Drive.
 - **Ao mesmo tempo:** o que uma pessoa muda aparece para as outras em até 15 segundos. Se duas mexem no mesmo
   material, a segunda vê o que mudou antes de gravar por cima. Só aparece aviso se a conexão cair.
@@ -257,6 +276,13 @@ Google nunca vão no endereço. O arquivo vem do Google e passa direto pelo serv
 gravado no disco do servidor**, nem miniatura, nem vídeo. Ele usa a internet do servidor enquanto alguém assiste
 ou baixa; o disco, não. Vídeo muito pesado (4K bruto) demora para começar: nesses casos, baixar é o caminho.
 "Abrir no Google Drive" continua dependendo do acesso que a pessoa tem no próprio Google.
+
+**Buscar pasta, abrir pela pasta e espaço.** Três pedidos a mais do serviço, todos conferindo a sessão e as
+pastas da pessoa: `/buscar` (pastas pelo nome, direto no Google, no máximo 40; a pergunta junta `name contains`,
+que acha pelo começo da palavra, com `fullText contains`, que não liga para acento), `/onde` (dado o código de uma
+pasta, diz em que drive e caminho ela fica, para o Criativo abrir a pasta a partir do link) e `/espaco` (usado e
+total da conta, pelo rclone). A busca e o "abrir aqui" precisam do `DRIVE_CLIENT_ID` e do `DRIVE_CLIENT_SECRET`;
+sem eles a janela de escolher continua, só navegando. No material, o link fica em `k` e o nome da pasta em `kn`.
 
 Depois de mudar uma variável, clique em **Implantar** no serviço `criativo-drive`.
 

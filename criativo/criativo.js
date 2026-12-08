@@ -31,6 +31,7 @@
   /* ---------- o que fica guardado no navegador ---------- */
   const SKEY = 'chama-criativo-sessao'; // { token, email }
   const UKEY = 'chama-criativo-ui';     // { view, sd }
+  const LKEY = 'chama-criativo-drive-inicio';  // o começo do Google Drive como esta pessoa viu da última vez (para a lateral aparecer na hora)
   const TKEY = 'chama-criativo-tema';
   const AKEY = 'chama-criativo-avisos'; // avisos já vistos
   const ler = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
@@ -291,7 +292,7 @@
 
   function sessaoCaiu() {
     const email = sess && sess.email;
-    sess = email ? { email } : null; gravar(SKEY, sess);
+    sess = email ? { email } : null; gravar(SKEY, sess); gravar(LKEY, null);
     sujo = false; clearTimeout(tentar);
     fecharJanelas();
     mostrarLogin(email, 'Sua sessão terminou. Entre de novo.');
@@ -300,7 +301,7 @@
   async function sair() {
     const t = sess && sess.token, email = sess && sess.email;
     if (sujo || escrevendo) await flush();
-    sess = email ? { email } : null; gravar(SKEY, sess);
+    sess = email ? { email } : null; gravar(SKEY, sess); gravar(LKEY, null);
     try { if (t) await rpc('criativo_sair', { p_token: t }); } catch { /* a sessão local já foi apagada */ }
     fecharJanelas();
     mostrarLogin(email, '');
@@ -429,6 +430,8 @@
   function iniciar() {
     $('login').hidden = true; $('app').hidden = true; $('boot').hidden = false; $('boot').textContent = 'Carregando…';
     rev = null; carregado = false;
+    // o começo do Google Drive é pedido junto com os materiais, para um não esperar o outro
+    drvCedo = DRV_URL && sess && sess.token ? { t: sess.token, pr: drvChamar('/listar', { d: '', p: '', novo: false }) } : null;
     puxar(true);
   }
 
@@ -688,7 +691,12 @@
     if (c.p === 'alta') m += '<span class="tag hi">Prioridade alta</span>';
     if (c.p === 'media') m += '<span class="tag">Prioridade média</span>';
     if (c.flag) m += '<span class="tag">a confirmar</span>';
-    if (c.k && /^https:\/\//.test(c.k)) m += `<a class="tag" target="_blank" rel="noopener" href="${esc(c.k)}" data-stop="1">Abrir arte ↗</a>`;
+    if (c.k && /^https:\/\//.test(c.k)) {
+      // link de uma pasta do Drive: abre aqui dentro (a etiqueta com o nome da pasta) ou no Google Drive
+      const pid = drvAquiPode() ? pastaDoLink(c.k) : '';
+      m += pid ? `<a class="tag pasta" href="${esc(c.k)}" data-pasta-ver="${esc(pid)}" title="Abrir a pasta da arte aqui no Criativo">${ICO_DRV.pasta}<span>${esc(c.kn || 'Pasta da arte')}</span></a><a class="tag" target="_blank" rel="noopener" href="${esc(c.k)}" data-stop="1" title="Abrir a pasta no Google Drive">Drive ↗</a>`
+        : `<a class="tag" target="_blank" rel="noopener" href="${esc(c.k)}" data-stop="1">Abrir arte ↗</a>`;
+    }
     const sub = [c.f, c.l].filter(Boolean).join(' · '), gente = genteDe(c);
     return `<div class="card${pode ? '' : ' ro'}" data-id="${esc(c.id)}" ${modo === 'fixo' || !pode ? '' : 'draggable="true"'} tabindex="0">`
       + (modo === 'camp' ? '' : `<div class="cp" style="--c:${cor(cp.c)}"><i></i>${esc(cp.n)}</div>`) + `<div class="t">${esc(c.t)}</div>${sub ? `<div class="s">${esc(sub)}</div>` : ''}`
@@ -831,7 +839,8 @@
     $('pMore').innerHTML = `<div class="item"><b>${esc(nomeDe(eu))}</b><br>${esc(eu.email || '')} · ${papelDe(eu)}</div>`
       + (drv.pode === true ? '<div class="hd">Google Drive</div>'
         + (drv.drives.length || !drv.parte ? '<button data-drv-idx>Drives compartilhados</button>' : '')
-        + (drv.raiz.length || !drv.parte ? '<button data-drv-d="" data-drv-p="">Meu Drive</button>' : '') : '')
+        + (drv.raiz.length || !drv.parte ? '<button data-drv-d="" data-drv-p="">Meu Drive</button>' : '')
+        + (drv.esp ? `<div class="item esp-m" title="${esc(espNota())}">${espHTML(true)}</div>` : '') : '')
       + '<div class="hd">Time</div><button data-acao="equipe">Meu time</button><button data-acao="camps">Campanhas</button><button data-acao="nome">Meu nome</button>'
       + '<div class="hd">Ações</div><button data-acao="resumo">Copiar resumo</button><button data-acao="exportar">Copiar dados</button>'
       + (admin() ? '<button data-acao="importar">Importar dados</button>' : '')
@@ -871,7 +880,10 @@
   // idx: está na página que lista os drives compartilhados. b: o bilhete da pasta aberta.
   // parte: a pessoa vê só o que um admin escolheu. padrao: o que vê quem ainda não teve as pastas escolhidas.
   // fechado: o serviço está liberado só para admins (escolher pastas para as pessoas não teria efeito).
-  const drv = { pode: null, raiz: [], drives: [], d: '', p: '', idx: false, itens: null, erro: '', cortado: false, b: '', parte: false, padrao: 'tudo', fechado: false, n: 0 };
+  // busca: o serviço sabe procurar pasta pelo nome e abrir uma pasta pelo endereço dela. esp: o espaço do Drive ({ u: usado, t: total, em }).
+  const drv = { pode: null, raiz: [], drives: [], d: '', p: '', idx: false, itens: null, erro: '', cortado: false, b: '', parte: false, padrao: 'tudo', fechado: false, busca: false, esp: null, esp0: 0, vindo: false, n: 0, e: 0 };
+  let drvCedo = null;            // o pedido do começo do Drive feito na entrada: { t: sessão, pr: promessa }
+  const drvIndo = new Map();     // "drive|caminho" -> pedido que ainda não voltou (o mesmo lugar não é pedido duas vezes ao mesmo tempo)
   const drvGuardado = new Map(); // "drive|caminho" -> { em, itens, cortado, b }
   const DKEY = 'chama-criativo-drive'; // { modo }: lista ou grade, guardado neste navegador
   let drvModo = (() => { const g = ler(DKEY); return g && g.modo === 'grade' ? 'grade' : 'lista'; })();
@@ -922,69 +934,169 @@
     if (!m) return null;
     try { return { d: m[1] || '', p: m[2] ? m[2].split('/').map(decodeURIComponent).join('/') : '', idx: false }; } catch { return { d: '', p: '', idx: false }; }
   }
-  async function drvPedir(d, p, novo) {
+  // um pedido ao serviço do Drive, sempre com a sessão de quem está logado
+  async function drvChamar(rota, corpo) {
     try {
-      const r = await fetch(DRV_URL + '/listar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: sess && sess.token, d, p, novo: !!novo }) });
+      const r = await fetch(DRV_URL + rota, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: sess && sess.token, ...corpo }) });
       const j = await r.json().catch(() => null);
       return j && typeof j === 'object' ? j : { ok: false, erro: 'drive' };
     } catch { return { ok: false, erro: 'rede' }; }
   }
+  function drvPedir(d, p, novo) {
+    const k = d + '|' + p, indo = drvIndo.get(k);
+    if (indo && !novo) return indo;
+    const pr = drvChamar('/listar', { d, p, novo: !!novo });
+    drvIndo.set(k, pr);
+    pr.then(() => { if (drvIndo.get(k) === pr) drvIndo.delete(k); });
+    return pr;
+  }
+  const igual = (a, b) => a.length === b.length && JSON.stringify(a) === JSON.stringify(b);
   function drvGuardar(d, p, r) {
-    const itens = Array.isArray(r.itens) ? r.itens : [];
-    drvGuardado.set(d + '|' + p, { em: Date.now(), itens, cortado: r.cortado === true, b: typeof r.b === 'string' && /^[a-f0-9]{48}$/.test(r.b) ? r.b : '' });
+    let itens = Array.isArray(r.itens) ? r.itens : [];
+    const k = d + '|' + p, antes = drvGuardado.get(k);
+    // nada mudou: fica a mesma lista (a página não é redesenhada, e as miniaturas não piscam)
+    if (antes && igual(antes.itens, itens)) itens = antes.itens;
+    drvGuardado.set(k, { em: Date.now(), itens, cortado: r.cortado === true, b: typeof r.b === 'string' && /^[a-f0-9]{48}$/.test(r.b) ? r.b : '' });
     itens.forEach((x) => { if (x.pasta && x.link) drvLinks.set(d + '|' + x.c, x.link); });
     if (!d && !p) {
-      drv.raiz = itens.filter((x) => x.pasta); drv.drives = Array.isArray(r.drives) ? r.drives : [];
+      const drives = Array.isArray(r.drives) ? r.drives : [];
+      drv.raiz = itens.filter((x) => x.pasta); if (!igual(drv.drives, drives)) drv.drives = drives;
       drv.parte = r.parte === true; if (r.padrao === 'tudo' || r.padrao === 'nada') drv.padrao = r.padrao;
-      drv.fechado = r.fechado === true;
+      drv.fechado = r.fechado === true; drv.busca = r.busca === true;
     }
     return drvGuardado.get(d + '|' + p);
   }
-  // ao entrar no painel: pergunta ao serviço se esta pessoa vê o Drive e já traz o que aparece na lateral
+  /* Ao entrar no painel, a parte do Drive aparece na hora, sem esperar o serviço:
+     - quem já entrou antes neste aparelho vê o que viu da última vez (fica guardado no navegador e sai junto com a sessão);
+     - o admin, mesmo na primeira vez, já vê as duas entradas.
+     Por trás, o serviço confirma se a pessoa ainda vê o Drive e manda a lista de agora. Nada aqui libera acesso:
+     quem confere cada pedido é o serviço. */
+  function drvLembrar() {
+    const g = drvGuardado.get('|');
+    if (drv.pode !== true || !eu || !g) return;
+    gravar(LKEY, { id: eu.id, itens: g.itens.slice(0, 300), cortado: g.cortado || g.itens.length > 300, drives: drv.drives, parte: drv.parte, padrao: drv.padrao, fechado: drv.fechado, busca: drv.busca, em: Date.now(), esp: drv.esp ? { u: drv.esp.u, t: drv.esp.t, em: drv.esp.em || (drv.esp0 || 0) } : null });
+  }
+  // endereço de uma página do Drive (ao recarregar ou chegar por um link): abre essa página
+  function drvPeloEndereco() { const dv = drvDoHash(); if (dv && dv.idx) drvIndice(true); else if (dv) drvAbrir(dv.d, dv.p, true); else render(); }
   async function drvIniciar() {
     if (view === 'drive') view = viewAntes;
-    drv.pode = null; drv.raiz = []; drv.drives = []; drv.itens = null; drv.erro = ''; drv.idx = false; drv.b = ''; drv.parte = false; drv.fechado = false; drv.n++;
-    drvGuardado.clear(); drvLinks.clear();
+    drv.pode = null; drv.raiz = []; drv.drives = []; drv.itens = null; drv.erro = ''; drv.idx = false; drv.b = ''; drv.parte = false; drv.fechado = false; drv.busca = false; drv.esp = null; drv.esp0 = 0; drv.vindo = false; drv.n++; drv.e++;
+    drvGuardado.clear(); drvLinks.clear(); drvIndo.clear(); psZerar();
+    const cedo = drvCedo; drvCedo = null;
     if (!DRV_URL) return;
-    const meu = drv.n, r = await drvPedir('', '', false);
-    if (meu !== drv.n) return;
-    if (r.ok) { drv.pode = true; drvGuardar('', '', r); } else drv.pode = r.erro === 'permissao' || r.erro === 'sessao' ? false : r.erro === 'config' ? 'config' : 'erro';
-    const dv = drv.pode === true ? drvDoHash() : null;
-    if (dv && dv.idx) drvIndice(true); else if (dv) drvAbrir(dv.d, dv.p, true); else render();
+    const meu = drv.e;
+    const pr = cedo && sess && cedo.t === sess.token ? cedo.pr : drvChamar('/listar', { d: '', p: '', novo: false });
+    drvIndo.set('|', pr); pr.then(() => { if (drvIndo.get('|') === pr) drvIndo.delete('|'); });
+    // 1) na hora
+    const g = ler(LKEY), DIA = 86400000;
+    // (lembrança de mais de um mês não vale; o número do espaço, de mais de uma semana)
+    if (g && eu && g.id === eu.id && Array.isArray(g.itens) && Array.isArray(g.drives) && Date.now() - g.em < 30 * DIA) {
+      drv.pode = true;
+      drvGuardar('', '', g).em = 0; // aparece já, e a lista de agora entra no lugar quando chegar
+      if (g.esp && typeof g.esp.u === 'number' && Date.now() - g.esp.em < 7 * DIA) { drv.esp = { u: g.esp.u, t: typeof g.esp.t === 'number' && g.esp.t > 0 ? g.esp.t : null, em: 0 }; drv.esp0 = g.esp.em; }
+    } else if (admin()) { drv.pode = true; drv.vindo = true; }
+    const antes = drv.pode === true;
+    if (antes) { drvPeloEndereco(); drvEspaco(); }
+    // 2) por trás
+    const r = await pr;
+    if (meu !== drv.e) return;
+    drv.vindo = false;
+    if (r.ok) {
+      drv.pode = true; drvGuardar('', '', r); drvLembrar(); drvEspaco();
+      if (antes) render(); else drvPeloEndereco();
+      return;
+    }
+    drv.pode = r.erro === 'permissao' || r.erro === 'sessao' ? false : r.erro === 'config' ? 'config' : 'erro';
+    if (drv.pode === false || drv.pode === 'config') gravar(LKEY, null);
+    // o que estava na tela de memória sai: a página do Drive volta aos materiais, e a janela de escolher pasta fecha
+    if (view === 'drive') view = viewAntes;
+    if ($('dPasta').open) $('dPasta').close();
+    if ($('dDrvP').open) $('dDrvP').close();
+    render();
   }
   // abre uma pasta (do Meu Drive ou de um drive compartilhado) na página
   async function drvAbrir(d, p, semEndereco, novo) {
     if (drv.pode !== true) return;
     if (!pagina()) viewAntes = view;
-    view = 'drive';
+    view = 'drive'; drvEspaco();
     drv.d = d; drv.p = p; drv.idx = false;
-    const meu = ++drv.n, g = drvGuardado.get(d + '|' + p);
+    const k = d + '|' + p, meu = ++drv.n, g = novo ? null : drvGuardado.get(k);
     if (!semEndereco && location.hash !== drvHash(d, p)) location.hash = drvHash(d, p); // o "voltar" do navegador volta à pasta anterior
-    if (g && !novo && Date.now() - g.em < 60000) { drv.itens = g.itens; drv.cortado = g.cortado; drv.b = g.b; drv.erro = ''; render(); return; }
-    drv.itens = null; drv.erro = ''; drv.b = ''; render();
+    // pasta que já foi vista aparece na hora; se faz mais de um minuto, a lista de agora é buscada por trás e entra no lugar
+    if (g) { drv.itens = g.itens; drv.cortado = g.cortado; drv.b = g.b; drv.erro = ''; render(); if (Date.now() - g.em < 60000) return; }
+    else { drv.itens = null; drv.erro = ''; drv.b = ''; render(); }
     const r = await drvPedir(d, p, novo);
-    if (meu !== drv.n) return; // a pessoa já abriu outra pasta
-    if (r.ok) { const x = drvGuardar(d, p, r); drv.itens = x.itens; drv.cortado = x.cortado; drv.b = x.b; } else drv.erro = r.erro || 'drive';
+    if (meu !== drv.n) { if (r.ok && drv.pode === true) drvGuardar(d, p, r); return; } // a pessoa já abriu outra pasta: o que chegou fica guardado
+    if (r.ok) { const x = drvGuardar(d, p, r); drv.itens = x.itens; drv.cortado = x.cortado; drv.b = x.b; drv.erro = ''; if (!d && !p) drvLembrar(); }
+    else if (!g || r.erro === 'nao_encontrado' || r.erro === 'permissao') { drvGuardado.delete(k); drv.itens = null; drv.b = ''; drv.erro = r.erro || 'drive'; }
+    // (falha passageira com a lista de antes na tela: ela continua lá)
     render();
   }
   // abre a página com a lista dos drives compartilhados
   async function drvIndice(semEndereco, novo) {
     if (drv.pode !== true) return;
     if (!pagina()) viewAntes = view;
-    view = 'drive';
+    view = 'drive'; drvEspaco();
     drv.idx = true; drv.d = ''; drv.p = ''; drv.itens = []; drv.erro = ''; drv.b = ''; drv.cortado = false;
     const meu = ++drv.n, g = drvGuardado.get('|');
     if (!semEndereco && location.hash !== '#drives') location.hash = '#drives';
     render();
     if (!novo && g && Date.now() - g.em < 60000) return;
     const r = await drvPedir('', '', novo);
-    if (r.ok) drvGuardar('', '', r);
+    if (r.ok && drv.pode === true) { drvGuardar('', '', r); drvLembrar(); }
     if (meu !== drv.n) return;
-    if (!r.ok) drv.erro = r.erro || 'drive';
+    if (!r.ok && (!g || novo)) drv.erro = r.erro || 'drive';
     render();
   }
+  // o mouse parou em cima de uma pasta (ou o dedo encostou nela): a lista dela já vai sendo buscada, para abrir sem espera
+  let drvAdiantaT = null;
+  function drvAdiantar(d, p) {
+    const k = d + '|' + p, g = drvGuardado.get(k);
+    if (drv.pode !== true || drvIndo.has(k) || drvIndo.size >= 3 || (g && Date.now() - g.em < 60000)) return;
+    const e = drv.e;
+    drvPedir(d, p, false).then((r) => { if (r.ok && e === drv.e && drv.pode === true) drvGuardar(d, p, r); });
+  }
+
+  /* ---------- espaço do Google Drive: quanto já foi usado e quanto a conta tem ----------
+     Aparece no rodapé da lateral, em cima de quem está logado (e no menu "Mais ações", para o celular).
+     O número vem do Google. Em conta de organização ele vale para a organização inteira. */
+  // como o Google mostra: 1 TB = 1024 GB
+  const espTxt = (b) => {
+    const u = ['bytes', 'KB', 'MB', 'GB', 'TB', 'PB']; let i = 0, v = b;
+    while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+    return v.toLocaleString('pt-BR', { maximumFractionDigits: i === 0 ? 0 : v < 10 ? 2 : v < 100 ? 1 : 0 }) + ' ' + u[i];
+  };
+  async function drvEspaco() {
+    if (drv.pode !== true || drvEspaco.indo || (drv.esp && Date.now() - drv.esp.em < 10 * 60000)) return;
+    drvEspaco.indo = true;
+    const meu = drv.e, r = await drvChamar('/espaco', {});
+    drvEspaco.indo = false;
+    if (meu !== drv.e || !r.ok || typeof r.usado !== 'number' || !(r.usado >= 0)) return; // sem número, a barra só não aparece
+    drv.esp = { u: r.usado, t: typeof r.total === 'number' && r.total > 0 ? r.total : null, em: Date.now() };
+    drvLembrar();
+    render();
+  }
+  // a barra (ou só o texto, em conta sem limite). curto: a versão do menu "Mais ações"
+  function espHTML(curto) {
+    const e = drv.pode === true ? drv.esp : null;
+    if (!e) return '';
+    const pct = e.t ? Math.min(100, (e.u / e.t) * 100) : null;
+    const frase = e.t ? `${espTxt(e.u)} de ${espTxt(e.t)} usados` : `${espTxt(e.u)} usados`;
+    const pctTxt = pct === null ? '' : pct > 0 && pct < 1 ? '<1%' : Math.round(pct) + '%';
+    const barra = pct === null ? '' : `<div class="esp-b${pct >= 95 ? ' cheio' : pct >= 80 ? ' quase' : ''}" role="progressbar" aria-label="Espaço usado no Google Drive" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}" aria-valuetext="${esc(frase)}"><i style="width:${Math.max(pct, 1.5).toFixed(2)}%"></i></div>`;
+    // na lateral: uma linha (ícone do Drive, o usado e o total, a porcentagem) e a barra embaixo
+    return curto ? barra + `<small>${esc(frase)}${pctTxt ? ' · ' + pctTxt : ''}</small>`
+      : `<div class="esp-t">${GD}<b>${esc(frase)}</b>${pctTxt ? `<span>${pctTxt}</span>` : ''}</div>` + barra;
+  }
+  const espNota = () => {
+    const e = drv.esp;
+    return e ? (e.t ? `Livre: ${espTxt(Math.max(0, e.t - e.u))}. ` : '') + 'Número informado pelo Google para a conta ligada ao Criativo. Em conta de organização, vale para a organização inteira (Drive, e-mail e fotos).' : '';
+  };
 
   function renderDriveLado() {
+    const esp = $('sideEsp'), eh = espHTML(false);
+    esp.hidden = !eh; esp.title = espNota(); esp.setAttribute('aria-label', 'Espaço do Google Drive');
+    if (esp.innerHTML !== eh) esp.innerHTML = eh;
     const sec = $('drvSec'), nav = $('drvNav');
     const mostra = !!DRV_URL && (drv.pode === true || ((drv.pode === 'erro' || drv.pode === 'config') && admin())); // problema no serviço: só o admin fica sabendo
     sec.hidden = !mostra; nav.hidden = !mostra;
@@ -1021,7 +1133,7 @@
     $('h1').textContent = drv.idx ? 'Drives compartilhados' : partes.length ? partes[partes.length - 1] : nomeDr || 'Meu Drive';
 
     const itens = drv.idx ? [] : drv.itens || [], pastas = itens.filter((x) => x.pasta).length, arqs = itens.length - pastas;
-    $('sub').textContent = drv.erro ? '' : drv.idx ? (drv.drives.length ? plural(drv.drives.length, 'drive compartilhado', 'drives compartilhados') : 'Nenhum drive compartilhado')
+    $('sub').textContent = drv.erro ? '' : drv.idx ? (drv.drives.length ? plural(drv.drives.length, 'drive compartilhado', 'drives compartilhados') : drv.vindo ? 'Carregando…' : 'Nenhum drive compartilhado')
       : drv.itens === null ? 'Carregando…'
         : ([pastas ? plural(pastas, 'pasta', 'pastas') : '', arqs ? plural(arqs, 'arquivo', 'arquivos') : ''].filter(Boolean).join(' · ') || 'Pasta vazia') + (drv.parte && !drv.d && !drv.p ? ' · só as pastas liberadas para você' : '');
 
@@ -1035,7 +1147,7 @@
       + '<button class="pbtn" data-drv-novo>Atualizar</button>'
       + (link ? `<a class="lk drv-fora" href="${esc(link)}" target="_blank" rel="noopener" data-stop="1">Abrir no Google Drive ↗</a>` : '');
 
-    const lista = $('drvList'), marca = [drv.idx ? drv.drives : drv.itens, drvModo, drv.erro, drv.b, drv.cortado, drv.idx, drv.d];
+    const lista = $('drvList'), marca = [drv.idx ? drv.drives : drv.itens, drvModo, drv.erro, drv.b, drv.cortado, drv.idx, drv.d, drv.vindo];
     if (lista.childElementCount && marca.every((v, i) => v === drvPintado[i])) return;
     drvPintado = marca;
     const grade = drvModo === 'grade' && !drv.idx && !drv.erro && itens.length > 0;
@@ -1045,7 +1157,7 @@
     else if (drv.erro) h = `<p class="drv-msg">${drv.erro === 'permissao' ? 'Você não tem permissão para ver esta pasta.' : 'Não foi possível abrir o Google Drive agora.'}<br><button class="lk" data-drv-novo>Tentar de novo</button></p>`;
     else if (drv.idx) {
       h = drv.drives.map((x) => `<button class="drv-it pasta" data-drv-d="${esc(x.id)}" data-drv-p=""><span class="drv-ic">${ICO_DRV.drive}</span><span class="drv-tx"><b>${esc(x.n)}</b><small>Drive compartilhado</small></span><i class="vai">›</i></button>`).join('')
-        || '<p class="drv-msg">Nenhum drive compartilhado por aqui.</p>';
+        || `<p class="drv-msg">${drv.vindo ? 'Carregando…' : 'Nenhum drive compartilhado por aqui.'}</p>`;
     } else if (drv.itens === null) h = '<p class="drv-msg">Carregando…</p>';
     else if (grade) {
       // grade: miniaturas grandes, para bater o olho no que tem na pasta
@@ -1159,6 +1271,180 @@
     a.href = drvUrl('baixar', b, x); a.rel = 'noopener'; a.hidden = true; a.setAttribute('data-stop', '1');
     document.body.appendChild(a); a.click(); a.remove();
     toast(`Baixando “${x.n}”. Veja nos downloads do navegador.`, true);
+  }
+
+  /* =========================================================
+     Pasta da arte: no cartão de um material, o "link da arte" pode ser uma pasta do Google Drive.
+     Dá para escolher a pasta sem sair daqui (navegando pelos drives e pelas pastas, ou procurando pelo
+     nome) e, depois, abrir a pasta aqui dentro ou no Google Drive. O cartão guarda o endereço da pasta
+     (k) e o nome dela (kn). Cada pessoa só enxerga as pastas que pode ver no Drive.
+     ========================================================= */
+  let pastaEsc = null; // a pasta escolhida no cartão que está aberto: { link, n }
+  // o código da pasta, quando o endereço é de uma pasta do Google Drive
+  const pastaDoLink = (k) => { const m = /^https:\/\/drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\/([A-Za-z0-9_-]{5,200})(?:[/?#]|$)/.exec(String(k || '')); return m ? m[1] : ''; };
+  const drvAquiPode = () => drv.pode === true && drv.busca; // dá para abrir aqui dentro uma pasta a partir do endereço dela
+  const drvNomeDe = (d) => { const x = drv.drives.find((y) => y.id === d); return x ? x.n : 'Drive compartilhado'; };
+  const psOnde = (d, p) => [d ? drvNomeDe(d) : 'Meu Drive'].concat(p ? p.split('/') : []).join(' / ');
+
+  // embaixo do campo do link: a pasta (com "Abrir aqui" e "Abrir no Google Drive") ou só o atalho do link
+  function pintarArte() {
+    const k = $('fK').value.trim(), ok = /^https:\/\//.test(k), box = $('mArte');
+    box.hidden = !ok;
+    if (!ok) { box.className = 'arte'; box.innerHTML = ''; return; }
+    const id = pastaDoLink(k);
+    if (!id) { box.className = 'arte'; box.innerHTML = `<a class="lk abrir" id="mAbrir" href="${esc(k)}" target="_blank" rel="noopener" data-stop="1">Abrir arte ↗</a>`; return; }
+    const nome = pastaEsc && pastaEsc.link === k ? pastaEsc.n : '';
+    box.className = 'arte pasta';
+    box.innerHTML = `<span class="drv-ic">${ICO_DRV.pasta}</span><span class="arte-tx"><b>${esc(nome || 'Pasta no Google Drive')}</b><small>${nome ? 'Pasta da arte' : 'O link é de uma pasta'}</small></span>`
+      + (drvAquiPode() ? `<a class="b2 arte-a" href="${esc(k)}" data-pasta-ver="${esc(id)}" title="Ver a pasta aqui no Criativo">Abrir aqui</a>` : '')
+      + `<a class="lk arte-a" id="mAbrir" href="${esc(k)}" target="_blank" rel="noopener" data-stop="1">Abrir no Google Drive ↗</a>`;
+  }
+
+  // abre aqui dentro a pasta de um endereço do Google Drive: o serviço diz onde ela fica
+  let pastaIndo = false;
+  async function pastaIr(id, el) {
+    if (drv.pode !== true || pastaIndo) return;
+    pastaIndo = true; if (el) el.setAttribute('aria-busy', 'true');
+    const r = await drvChamar('/onde', { id });
+    pastaIndo = false; if (el && el.isConnected) el.removeAttribute('aria-busy');
+    if (!r.ok) {
+      toast(r.erro === 'permissao' ? 'Você não tem acesso a esta pasta aqui no Criativo. Peça a um admin ou abra no Google Drive.'
+        : r.erro === 'nao_encontrado' ? 'Esta pasta não aparece no Drive do Criativo (pode ter sido apagada ou ficar fora dele). Tente abrir no Google Drive.'
+          : 'Não foi possível abrir a pasta agora. Tente de novo ou abra no Google Drive.', true);
+      return;
+    }
+    const ir = () => { fecharJanelas(); drvAbrir(typeof r.d === 'string' ? r.d : '', typeof r.p === 'string' ? r.p : ''); };
+    // janela do material com mudança ainda não salva: salva antes de sair dela
+    if ($('dlg').open && edita() && orig && canon(lerForm()) !== canon(orig)) {
+      ask('Salvar o material antes de abrir a pasta?', 'A janela do material fecha para mostrar a pasta.', () => {
+        if (!$('fT').value.trim()) { toast('Escreva o nome do material antes de salvar.', true); $('fT').focus(); return; }
+        if (saveModal()) ir();
+      }, 'Salvar e abrir');
+      return;
+    }
+    ir();
+  }
+
+  // ini: está no começo (drives compartilhados e pastas do Meu Drive). q: o que está escrito na busca.
+  // achadas: resultado da busca (null = ainda não buscou). linhas: o que está desenhado (para o clique saber qual é).
+  const pst = { d: '', p: '', ini: true, itens: null, erro: '', b: '', n: 0, q: '', achadas: null, buscando: false, bErro: '', bCortado: false, nb: 0, linhas: [], t: null };
+  function psZerar() { pst.d = ''; pst.p = ''; pst.ini = true; pst.itens = null; pst.erro = ''; pst.b = ''; pst.n++; pst.q = ''; pst.achadas = null; pst.buscando = false; pst.bErro = ''; pst.nb++; clearTimeout(pst.t); }
+  const psLink = () => (pst.ini ? '' : drvLinks.get(pst.d + '|' + pst.p) || (pst.d && !pst.p ? 'https://drive.google.com/drive/folders/' + encodeURIComponent(pst.d) : ''));
+
+  function abrirPasta() {
+    if (drv.pode !== true || !edita()) return;
+    pst.q = ''; pst.achadas = null; pst.buscando = false; pst.bErro = ''; pst.nb++; clearTimeout(pst.t);
+    $('psQ').value = ''; $('psBusca').hidden = !drv.busca;
+    abrir($('dPasta'));
+    // reabre onde a pessoa estava da última vez (costuma ser a pasta da mesma campanha)
+    if (pst.ini) psInicio(); else psEntrar(pst.d, pst.p);
+    if (drv.busca && !matchMedia('(pointer:coarse)').matches) $('psQ').focus(); // no celular, o teclado só sobe quando a pessoa toca na busca
+  }
+  function psInicio() {
+    pst.ini = true; pst.d = ''; pst.p = ''; pst.itens = null; pst.erro = ''; pst.b = ''; pst.n++;
+    pintarPasta(true);
+    // o começo já veio quando o painel abriu; se faz tempo, confere de novo por trás
+    const g = drvGuardado.get('|'), meu = pst.n;
+    if (!g || Date.now() - g.em > 60000) drvPedir('', '', false).then((r) => { if (r.ok) { drvGuardar('', '', r); if (meu === pst.n && $('dPasta').open) pintarPasta(); } });
+  }
+  async function psEntrar(d, p) {
+    pst.ini = false; pst.d = d; pst.p = p; pst.erro = '';
+    const meu = ++pst.n, g = drvGuardado.get(d + '|' + p);
+    // pasta que já foi vista aparece na hora; se faz mais de um minuto, a lista de agora é buscada por trás
+    if (g) { pst.itens = g.itens; pst.b = g.b; } else { pst.itens = null; pst.b = ''; }
+    pintarPasta(true);
+    if (!g || Date.now() - g.em >= 60000) {
+      const r = await drvPedir(d, p, false);
+      if (meu !== pst.n) { if (r.ok && drv.pode === true) drvGuardar(d, p, r); return; } // a pessoa já foi para outro lugar
+      const antes = pst.itens;
+      if (r.ok) { const x = drvGuardar(d, p, r); pst.itens = x.itens; pst.b = x.b; }
+      else if (!g || r.erro === 'nao_encontrado' || r.erro === 'permissao') { drvGuardado.delete(d + '|' + p); pst.itens = null; pst.erro = r.erro || 'drive'; }
+      if (pst.itens !== antes || pst.erro) pintarPasta(!g);
+    }
+    // o endereço desta pasta vem na lista da pasta de cima: se ainda não passou por lá, busca agora
+    if (!pst.erro && p && !psLink()) {
+      const acima = p.split('/').slice(0, -1).join('/'), r = await drvPedir(d, acima, false);
+      if (r.ok) drvGuardar(d, acima, r);
+      if (meu === pst.n) pintarPasta();
+    }
+  }
+  function psBuscar(ja) {
+    const q = $('psQ').value.replace(/\s+/g, ' ').trim();
+    clearTimeout(pst.t);
+    if (q === pst.q && !ja) return;
+    pst.q = q; pst.nb++;
+    if (q.length < 2) { pst.achadas = null; pst.buscando = false; pst.bErro = ''; pintarPasta(true); return; }
+    pst.buscando = true; pst.bErro = ''; pintarPasta();
+    const meu = pst.nb;
+    pst.t = setTimeout(async () => {
+      const r = await drvChamar('/buscar', { q });
+      if (meu !== pst.nb) return; // já está escrito outra coisa
+      pst.buscando = false;
+      if (r.ok && Array.isArray(r.itens)) {
+        pst.achadas = r.itens.filter((x) => x && typeof x.n === 'string' && typeof x.p === 'string' && x.p && typeof x.d === 'string' && typeof x.link === 'string');
+        pst.bCortado = r.cortado === true;
+      } else { pst.achadas = []; pst.bErro = r.erro || 'drive'; }
+      pintarPasta(true);
+    }, ja ? 0 : 320);
+  }
+  function psEscolher(l) {
+    if (!l || !l.link || !$('dlg').open) return;
+    $('fK').value = l.link; pastaEsc = { link: l.link, n: l.n };
+    $('dPasta').close(); pintarArte();
+    const b = $('mArte').querySelector('a'); if (b) b.focus({ preventScroll: true });
+  }
+
+  // topo: muda o lugar da lista (a pessoa trocou de pasta ou terminou uma busca)
+  function pintarPasta(topo) {
+    const lista = $('psList'), comFoco = lista.contains(document.activeElement), buscando = pst.q.length >= 2;
+    const linhas = [], cancelar = '<button type="button" class="b2" data-fechar>Cancelar</button>';
+    const linha = (l) => {
+      const i = linhas.push(l) - 1;
+      return `<div class="ps-it"><button type="button" class="ps-ab" data-ps-i="${i}" title="Abrir para ver o que tem dentro"><span class="drv-ic">${l.drive ? ICO_DRV.drive : ICO_DRV.pasta}</span><span class="ps-tx"><b>${esc(l.n)}</b>${l.sub ? `<small>${esc(l.sub)}</small>` : ''}</span><i class="vai" aria-hidden="true">›</i></button>`
+        + (l.link ? `<button type="button" class="b2 ps-es" data-ps-usar="${i}" aria-label="Escolher ${esc(l.n)}">Escolher</button>` : '') + '</div>';
+    };
+    let h, cam, fim;
+    if (buscando) {
+      cam = `<span>Pastas com <b>“${esc(pst.q)}”</b> no nome</span>`;
+      if (pst.bErro) h = `<p class="drv-msg">${pst.bErro === 'muitos_pedidos' ? 'Muitas buscas seguidas. Espere um instante e tente de novo.' : 'Não foi possível buscar agora.'}<br><button type="button" class="lk" data-ps-busca>Tentar de novo</button></p>`;
+      else if (!pst.achadas || (pst.buscando && !pst.achadas.length)) h = '<p class="drv-msg">Procurando…</p>';
+      else if (!pst.achadas.length) h = '<p class="drv-msg">Nenhuma pasta com esse nome.<br><small>A busca olha o começo de cada palavra do nome. Sem acento, escreva a palavra inteira.</small></p>';
+      else h = pst.achadas.map((x) => linha({ n: x.n, d: x.d, p: x.p, link: x.link, sub: psOnde(x.d, x.p.split('/').slice(0, -1).join('/')) })).join('')
+        + (pst.bCortado ? '<p class="drv-msg">Há mais pastas com esse nome. Escreva mais um pedaço para afinar.</p>' : '');
+      fim = '<span class="ps-dica">Abra a pasta para conferir ou escolha direto.</span>' + cancelar;
+    } else if (pst.ini) {
+      cam = `<span>${drv.busca ? 'Abra um drive ou uma pasta, ou procure pelo nome.' : 'Abra um drive ou uma pasta.'}</span>`;
+      const dr = drv.drives.map((x) => linha({ n: x.n, d: x.id, p: '', link: 'https://drive.google.com/drive/folders/' + encodeURIComponent(x.id), drive: true })).join('');
+      const mp = drv.raiz.map((x) => linha({ n: x.n, d: '', p: x.c, link: x.link })).join('');
+      h = (dr ? '<div class="sec">Drives compartilhados</div>' + dr : '') + (mp ? '<div class="sec">Meu Drive</div>' + mp : '') || `<p class="drv-msg">${drv.vindo ? 'Carregando…' : 'Nenhuma pasta liberada para você ainda.'}</p>`;
+      fim = '<span class="ps-dica">“Escolher” usa a pasta. Clicar no nome abre para ver o que tem dentro.</span>' + cancelar;
+    } else {
+      const partes = pst.p ? pst.p.split('/') : [], nomeDr = pst.d ? drvNomeDe(pst.d) : '';
+      cam = '<button type="button" data-ps-ini>Início</button><span>/</span>'
+        + (pst.d ? (partes.length ? `<button type="button" data-ps-d="${esc(pst.d)}" data-ps-p="">${esc(nomeDr)}</button><span>/</span>` : `<b>${esc(nomeDr)}</b>`) : '<span>Meu Drive</span><span>/</span>')
+        + partes.map((n, i) => (i === partes.length - 1 ? `<b>${esc(n)}</b>` : `<button type="button" data-ps-d="${esc(pst.d)}" data-ps-p="${esc(partes.slice(0, i + 1).join('/'))}">${esc(n)}</button><span>/</span>`)).join('');
+      if (pst.erro) h = `<p class="drv-msg">${pst.erro === 'nao_encontrado' ? 'Esta pasta não existe mais ou mudou de nome.' : pst.erro === 'permissao' ? 'Você não tem permissão para ver esta pasta.' : 'Não foi possível abrir a pasta agora.'}<br><button type="button" class="lk" data-ps-ini>Voltar ao início</button></p>`;
+      else if (pst.itens === null) h = '<p class="drv-msg">Carregando…</p>';
+      else {
+        const pastas = pst.itens.filter((x) => x.pasta), arqs = pst.itens.filter((x) => !x.pasta);
+        h = pastas.map((x) => linha({ n: x.n, d: pst.d, p: x.c, link: x.link })).join('');
+        if (arqs.length) {
+          // um resumo do que tem na pasta, para conferir se é a certa antes de escolher
+          const fotos = arqs.filter((x) => drvAbre(x, pst.b) && MINI_GRADE[x.k]).slice(0, 7);
+          h += `<div class="ps-arqs"><small>${pastas.length ? 'E ' : ''}${plural(arqs.length, 'arquivo', 'arquivos')} nesta pasta</small>`
+            + (fotos.length ? `<div class="ps-fotos">${fotos.map((x) => `<span class="ps-foto" title="${esc(x.n)}"><img class="drv-mini" loading="lazy" decoding="async" alt="" data-k="${esc(x.k)}" src="${esc(drvUrl('mini', pst.b, x))}"></span>`).join('')}${arqs.length > fotos.length ? `<span class="ps-foto mais">+${arqs.length - fotos.length}</span>` : ''}</div>` : '') + '</div>';
+        }
+        if (!pst.itens.length) h = '<p class="drv-msg">Esta pasta está vazia.</p>';
+      }
+      const nome = partes.length ? partes[partes.length - 1] : nomeDr;
+      fim = `<span class="drv-ic">${partes.length ? ICO_DRV.pasta : ICO_DRV.drive}</span><span class="ps-tx"><b>${esc(nome)}</b><small>${esc(psOnde(pst.d, pst.p))}</small></span>`
+        + `<button type="button" class="b1" data-ps-ok${psLink() && !pst.erro ? '' : ' disabled'}>Usar esta pasta</button>`;
+    }
+    pst.linhas = linhas;
+    $('psCam').innerHTML = cam; lista.innerHTML = h; $('psFim').innerHTML = fim;
+    if (topo) lista.scrollTop = 0;
+    // quem está no teclado continua na lista depois que ela é redesenhada
+    if (comFoco) { const a = lista.querySelector('.ps-ab') || $('psFim').querySelector('button:not(:disabled)'); if (a) a.focus({ preventScroll: true }); }
   }
 
   /* =========================================================
@@ -1341,6 +1627,8 @@
     return {
       t: $('fT').value.trim(), c: $('fC').value, s: $('fS').value, f: $('fF').value.trim(), l: $('fL').value.trim(),
       d: $('fD').value, h: $('fH').value, p: $('fP').value, o: $('fO').value.trim(), k, n: $('fN').value.trim(),
+      // kn: o nome da pasta escolhida (só vale enquanto o link for o dela)
+      kn: k && pastaEsc && pastaEsc.link === k ? pastaEsc.n : '',
       m: Array.from($('fM').querySelectorAll('.mchip.on')).map((b) => b.getAttribute('data-mid')),
     };
   }
@@ -1372,8 +1660,9 @@
     const mt = c ? meta.get(c.id) : null, por = mt && mt.por ? pessoa(mt.por) : null;
     $('mInfo').textContent = mt && mt.em ? `Última mudança${por ? ' por ' + nomeDe(por) : ''} em ${quando(mt.em)}.` : '';
     $('mDel').style.display = c && pode ? '' : 'none';
-    const arte = c && /^https:\/\//.test(c.k || '') ? c.k : '';
-    $('mAbrir').hidden = !arte; if (arte) $('mAbrir').href = arte; else $('mAbrir').removeAttribute('href');
+    pastaEsc = c && typeof c.kn === 'string' && c.kn && c.k ? { link: c.k, n: c.kn } : null;
+    $('bPasta').hidden = !(pode && drv.pode === true);
+    pintarArte();
     orig = lerForm();
     abrir($('dlg')); if (pode) $('fT').focus();
   }
@@ -1394,6 +1683,7 @@
       cards.push(c);
     }
     if (Array.isArray(c.m) && !c.m.length) delete c.m;
+    if (!c.kn) delete c.kn;
     salvar(); render();
     toast(base().some((x) => x === c) && noPeriodo(c) && daCamp(c) ? 'Salvo' : `Salvo. Fica em ${c.d ? fmt(c.d) : '“Sem data”'}, fora do que está na tela.`, true);
     return true;
@@ -1424,7 +1714,7 @@
      e, para o admin, o que cada pessoa vê no Google Drive.
      ========================================================= */
   let eqAssin = ''; // o que está desenhado na página do time: só redesenha quando muda (não apaga o que o admin está digitando)
-  const assinEq = () => JSON.stringify([equipe, eu && eu.id, eu && eu.papel, drv.pode, drv.padrao, drv.fechado, drv.raiz.length, drv.drives.length]);
+  const assinEq = () => JSON.stringify([equipe, eu && eu.id, eu && eu.papel, drv.pode, drv.vindo, drv.padrao, drv.fechado, drv.raiz.length, drv.drives.length]);
   function abrirTime(semEndereco) {
     if (!pagina()) viewAntes = view;
     view = 'time';
@@ -1441,7 +1731,7 @@
   function renderEquipe(limpar) {
     const adm = admin(), tm = time(), esp = equipe.filter((p) => p.pend);
     // o que a pessoa vê no Drive: só o admin mexe, e só quando o Drive está ligado
-    const ligado = adm && !!DRV_URL && drv.pode === true, comDrive = ligado && !drv.fechado;
+    const ligado = adm && !!DRV_URL && drv.pode === true && !drv.vindo, comDrive = ligado && !drv.fechado;
     const drvDe = (p) => (!comDrive ? '' : p.papel === 'admin'
       ? `<span class="pill gdp" title="Admin vê tudo no Google Drive">${GD}Drive: tudo</span>`
       : `<button type="button" class="pill gdp" data-drv-de="${esc(p.id)}" title="Escolher o que ${esc(nomeDe(p))} vê no Google Drive">${GD}${esc(drvRotulo(p))}</button>`);
@@ -1698,6 +1988,33 @@
     const fe = t.closest('[data-fechar]');
     if (fe) { const d = fe.closest('dialog'); if (d) d.close(); return; }
 
+    // pasta da arte: abrir aqui dentro (no cartão ou na janela do material) e a janela de escolher a pasta
+    const pv = t.closest('[data-pasta-ver]');
+    if (pv) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return; // com Ctrl ou Cmd o navegador abre o endereço do Google em outra aba
+      e.preventDefault(); closePops(); pastaIr(pv.getAttribute('data-pasta-ver'), pv); return;
+    }
+    if (t.closest('#bPasta')) { fecharPk(); abrirPasta(); return; }
+    if (t.closest('#dPasta')) {
+      const pi = t.closest('[data-ps-i]'), pu = t.closest('[data-ps-usar]'), pd = t.closest('[data-ps-d]');
+      if (pu) psEscolher(pst.linhas[+pu.getAttribute('data-ps-usar')]);
+      else if (pi) {
+        const l = pst.linhas[+pi.getAttribute('data-ps-i')];
+        if (l) {
+          if (l.link) drvLinks.set(l.d + '|' + l.p, l.link);
+          // entrou numa pasta achada pela busca: a busca sai de cena e a pasta aparece
+          if (pst.q) { $('psQ').value = ''; pst.q = ''; pst.achadas = null; pst.buscando = false; pst.bErro = ''; pst.nb++; clearTimeout(pst.t); }
+          psEntrar(l.d, l.p);
+        }
+      } else if (t.closest('[data-ps-ok]')) {
+        const partes = pst.p ? pst.p.split('/') : [];
+        psEscolher({ link: psLink(), n: partes.length ? partes[partes.length - 1] : drvNomeDe(pst.d) });
+      } else if (t.closest('[data-ps-ini]')) psInicio();
+      else if (pd) psEntrar(pd.getAttribute('data-ps-d') || '', pd.getAttribute('data-ps-p') || '');
+      else if (t.closest('[data-ps-busca]')) psBuscar(true);
+      return;
+    }
+
     // data e horário do material
     const pb = t.closest('.pkbtn');
     if (pb) {
@@ -1867,7 +2184,12 @@
     }
   });
 
-  document.addEventListener('input', (e) => { if (e.target.id === 'eqE') procurar(); });
+  document.addEventListener('input', (e) => {
+    const id = e.target.id;
+    if (id === 'eqE') procurar();
+    else if (id === 'fK') pintarArte();
+    else if (id === 'psQ') psBuscar();
+  });
 
   document.addEventListener('submit', (e) => {
     const f = e.target;
@@ -1876,10 +2198,33 @@
     else if (f.id === 'dpForm') { e.preventDefault(); salvarDrvPessoa(); }
   });
 
+  // o mouse parou em cima de uma pasta do Drive (ou o dedo encostou nela): a lista já vai sendo buscada
+  const drvAlvo = (t) => {
+    const el = t && t.closest ? t.closest('[data-drv-p], [data-ps-i]') : null;
+    if (!el) return null;
+    if (el.hasAttribute('data-drv-p')) return { el, d: el.getAttribute('data-drv-d') || '', p: el.getAttribute('data-drv-p') || '' };
+    const l = pst.linhas[+el.getAttribute('data-ps-i')];
+    return l ? { el, d: l.d, p: l.p } : null;
+  };
+  document.addEventListener('pointerover', (e) => {
+    if (e.pointerType === 'touch') return;
+    const a = drvAlvo(e.target);
+    clearTimeout(drvAdiantaT);
+    if (a) drvAdiantaT = setTimeout(() => { if (a.el.isConnected && a.el.matches(':hover')) drvAdiantar(a.d, a.p); }, 90);
+  });
+  document.addEventListener('touchstart', (e) => { const a = drvAlvo(e.target); if (a) drvAdiantar(a.d, a.p); }, { passive: true });
+
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closePops();
     // no visualizador, as setas passam para o arquivo anterior ou o próximo (no vídeo, elas são do vídeo)
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && $('dVer').open && !/^(VIDEO|AUDIO|INPUT|TEXTAREA)$/.test(e.target.tagName || '')) { e.preventDefault(); verPasso(e.key === 'ArrowLeft' ? -1 : 1); }
+    // janela de escolher a pasta: Enter busca na hora; as setas andam pela lista
+    if ($('dPasta').open && e.target.closest && e.target.closest('#dPasta')) {
+      const naBusca = e.target.id === 'psQ', linhas = Array.from($('psList').querySelectorAll('.ps-ab')), i = linhas.indexOf(e.target.closest('.ps-ab'));
+      if (naBusca && e.key === 'Enter') { e.preventDefault(); psBuscar(true); }
+      else if (e.key === 'ArrowDown' && (naBusca || i >= 0) && linhas[i + 1]) { e.preventDefault(); linhas[i + 1].focus(); }
+      else if (e.key === 'ArrowUp' && i >= 0) { e.preventDefault(); if (i > 0) linhas[i - 1].focus(); else if (!$('psBusca').hidden) $('psQ').focus(); }
+    }
     if (e.key === 'Enter') { const el = e.target; if (el.classList && (el.classList.contains('card') || el.classList.contains('tr') || el.hasAttribute('data-aviso')) && el.tagName !== 'BUTTON') el.click(); }
   });
 
@@ -1921,6 +2266,9 @@
   // fechou o visualizador: o vídeo ou o áudio para de tocar
   $('dVer').addEventListener('close', () => { $('vrPal').innerHTML = ''; vr.lista = []; vr.i = -1; });
   $('dDrvP').addEventListener('close', () => { dp = null; });
+  // fechou a janela de escolher a pasta: a busca que estava no meio do caminho não volta a aparecer
+  $('dPasta').addEventListener('close', () => { clearTimeout(pst.t); pst.nb++; pst.buscando = false; $('psList').innerHTML = ''; });
+  $('dlg').addEventListener('close', () => { pastaEsc = null; });
   $('form').addEventListener('submit', (e) => { e.preventDefault(); if (saveModal()) $('dlg').close(); });
   // com o calendário ou o horário aberto, Esc fecha só a caixa (a janela do material continua)
   $('dlg').addEventListener('cancel', (e) => { if (pkAberto()) { e.preventDefault(); fecharPk(); } });

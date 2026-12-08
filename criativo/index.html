@@ -17,7 +17,7 @@
 if(t!=="dark"&&t!=="light")t=(window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches)?"dark":"light";
 document.documentElement.setAttribute("data-theme",t);})();
 </script>
-<link rel="stylesheet" href="criativo.css?v=20261208g">
+<link rel="stylesheet" href="criativo.css?v=20261208i">
 </head>
 <body>
 
@@ -72,7 +72,11 @@ document.documentElement.setAttribute("data-theme",t);})();
   <nav id="drvNav" aria-label="Google Drive" hidden></nav>
   <!-- Meu time: um item de menu; o time aparece na página -->
   <nav id="timeNav" class="side-vistas" aria-label="Meu time"></nav>
-  <div class="side-user" id="sideUser"></div>
+  <!-- rodapé da lateral: o espaço usado no Google Drive e, embaixo, quem está logado -->
+  <div class="side-pe">
+    <div class="side-esp" id="sideEsp" hidden></div>
+    <div class="side-user" id="sideUser"></div>
+  </div>
 </aside>
 
 <main class="main">
@@ -141,7 +145,11 @@ document.documentElement.setAttribute("data-theme",t);})();
       <div class="fld"><label for="fO">Quem decide ou produz</label><input id="fO" maxlength="80"></div>
     </div>
     <div class="fld"><span class="lbl" id="fMl">Responsáveis da equipe</span><div class="mpick" id="fM" role="group" aria-labelledby="fMl"></div></div>
-    <div class="fld"><label for="fK">Link da arte (Drive)</label><input id="fK" type="url" placeholder="https://drive.google.com/…"><a class="lk abrir" id="mAbrir" target="_blank" rel="noopener" data-stop="1" hidden>Abrir arte ↗</a></div>
+    <!-- link da arte: dá para colar o endereço ou escolher a pasta no Google Drive; embaixo aparece o atalho para abrir -->
+    <div class="fld"><label for="fK">Link da arte (Drive)</label>
+      <div class="arte-l"><input id="fK" type="url" placeholder="https://drive.google.com/…"><button type="button" class="b2 arte-b" id="bPasta" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Escolher pasta</button></div>
+      <div class="arte" id="mArte" hidden></div>
+    </div>
     <div class="fld"><label for="fN">Notas</label><textarea id="fN" maxlength="900"></textarea></div>
     </fieldset>
     <p class="minfo" id="mInfo"></p>
@@ -179,6 +187,17 @@ document.documentElement.setAttribute("data-theme",t);})();
   <div class="mact"><button type="button" class="b2" data-fechar>Cancelar</button><button type="submit" class="b1" id="dpOk">Salvar</button></div>
 </form></dialog>
 
+<!-- pasta da arte: navegar pelos drives e pelas pastas, ou procurar pelo nome, e escolher uma -->
+<dialog id="dPasta" class="pasta" aria-labelledby="psTitle">
+  <div class="ps-top">
+    <div class="dhead"><h2 id="psTitle">Escolher a pasta da arte</h2><button type="button" class="xbtn" data-fechar aria-label="Fechar">×</button></div>
+    <label class="search" id="psBusca"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="psQ" type="search" placeholder="Buscar pasta pelo nome" aria-label="Buscar pasta pelo nome" autocomplete="off" spellcheck="false"></label>
+    <div class="ps-cam" id="psCam"></div>
+  </div>
+  <div class="ps-list" id="psList"></div>
+  <div class="ps-fim" id="psFim"></div>
+</dialog>
+
 <dialog id="dCamp" class="wide"><div class="mform">
   <div class="dhead"><h2 id="cpTitle">Campanhas</h2><button type="button" class="xbtn" data-fechar aria-label="Fechar">×</button></div>
   <div id="cpBody"></div>
@@ -202,6 +221,6 @@ document.documentElement.setAttribute("data-theme",t);})();
 <div class="sync" id="sync" role="status" hidden></div>
 
 <script src="../js/config.js?v=20261124h"></script>
-<script src="criativo.js?v=20261208g"></script>
+<script src="criativo.js?v=20261208i"></script>
 </body>
 </html>

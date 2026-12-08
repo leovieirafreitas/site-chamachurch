@@ -14,6 +14,9 @@
 //   4. Junto com a lista vai um "bilhete" daquela pasta. É com ele que a página mostra as miniaturas,
 //      abre a imagem ou o vídeo e baixa o arquivo, tudo por aqui, sem a pessoa precisar entrar no
 //      Google. O bilhete vale só para aquela pessoa e aquela pasta, e a cada uso a sessão é conferida de novo.
+//   5. A página também pode procurar uma pasta pelo nome, perguntar onde fica uma pasta a partir do
+//      endereço dela no Google Drive (é assim que o cartão de um material abre a pasta da arte) e
+//      perguntar quanto espaço do Drive já foi usado. Sempre com a sessão e com a mesma regra de quem vê o quê.
 //
 // Só leitura: a autorização do Google é "drive.readonly". Este serviço não apaga, não muda e não
 // envia nada para o Drive.
@@ -152,6 +155,13 @@ async function quem(token) {
   return papel ? { papel, drive, marca } : null;
 }
 
+// sessão que este serviço já conferiu e aceitou (mesmo que já esteja na hora de conferir de novo), de alguém que vê o Drive
+function conhecida(token) {
+  if (typeof token !== 'string' || token.length < 20 || token.length > 200) return false;
+  const g = sessoes.get(crypto.createHash('sha256').update(token).digest('hex'));
+  return !!(g && g.papel && alcance(g) !== 'nada');
+}
+
 /* ---------- o que cada pessoa vê ----------
    A regra vem do banco (coluna "drive" da pessoa, que só um admin muda):
      nada escolhido ainda   vale o DRIVE_PADRAO
@@ -253,26 +263,43 @@ function caminhoOk(p) {
 }
 
 let drivesEm = 0, drives = [];
-async function compartilhados() {
-  if (PASTA_ID) return [];
-  if (Date.now() - drivesEm < 5 * 60000) return drives;
-  try {
-    const r = await rc('backend/command', { command: 'drives', fs: 'gdrive:' });
-    drives = (Array.isArray(r.result) ? r.result : []).filter((d) => d && ID_OK.test(d.id || '') && typeof d.name === 'string')
-      .map((d) => ({ id: d.id, n: d.name })).sort((a, b) => ordem.compare(a.n, b.n));
-    drivesEm = Date.now();
-  } catch (e) {
-    // não deu para perguntar agora: fica com a última lista e tenta de novo em 15 segundos
-    console.error('drives compartilhados:', e.message);
-    drivesEm = Date.now() - 5 * 60000 + 15000;
-  }
-  return drives;
+let drivesIndo = null; // a pergunta que ainda não voltou: quem chega junto espera a mesma, sem perguntar de novo
+function compartilhados() {
+  if (PASTA_ID) return Promise.resolve([]);
+  if (Date.now() - drivesEm < 5 * 60000) return Promise.resolve(drives);
+  if (drivesIndo) return drivesIndo;
+  const pr = (async () => {
+    try {
+      const r = await rc('backend/command', { command: 'drives', fs: 'gdrive:' });
+      drives = (Array.isArray(r.result) ? r.result : []).filter((d) => d && ID_OK.test(d.id || '') && typeof d.name === 'string')
+        .map((d) => ({ id: d.id, n: d.name })).sort((a, b) => ordem.compare(a.n, b.n));
+      drivesEm = Date.now();
+    } catch (e) {
+      // não deu para perguntar agora: fica com a última lista e tenta de novo em 15 segundos
+      console.error('drives compartilhados:', e.message);
+      drivesEm = Date.now() - 5 * 60000 + 15000;
+    }
+    drivesIndo = null;
+    return drives;
+  })();
+  drivesIndo = pr;
+  return pr;
 }
 
 const listas = new Map(); // "drive|caminho" -> { em, itens, cortado, porId }
-async function listar(d, p, novo) {
+const listando = new Map(); // "drive|caminho" -> lista que ainda está vindo: quem pede a mesma pasta junto espera a mesma
+function listar(d, p, novo) {
   const chave = d + '|' + p, guardada = listas.get(chave);
-  if (!novo && guardada && Date.now() - guardada.em < 30000) return guardada;
+  if (!novo && guardada && Date.now() - guardada.em < 30000) return Promise.resolve(guardada);
+  const indo = listando.get(chave);
+  if (indo && !novo) return indo;
+  const pr = listarAgora(d, p, chave);
+  listando.set(chave, pr);
+  const fim = () => { if (listando.get(chave) === pr) listando.delete(chave); };
+  pr.then(fim, fim);
+  return pr;
+}
+async function listarAgora(d, p, chave) {
   // o lugar é montado aqui: da página só entram o código de um drive que este serviço mesmo listou e o caminho
   const fs = d ? `gdrive,team_drive=${d}:` : PASTA_ID ? `gdrive,root_folder_id=${PASTA_ID}:` : 'gdrive:';
   const r = await rc('operations/list', { fs, remote: p, opt: {} });
@@ -406,6 +433,153 @@ function enderecoMini(link, lado) {
   return /=s\d+$/.test(link) ? link.replace(/=s\d+$/, '=s' + lado) : link;
 }
 const vagaMini = fila(10, 400);
+
+/* ---------- pasta pelo código e busca de pasta pelo nome ----------
+   A lista vem do rclone, que trabalha com o caminho ("Pasta/Subpasta"). Já o endereço de uma pasta no
+   Google Drive leva o código dela. Aqui um vira o outro: do código para o caminho, subindo de pasta em
+   pasta até chegar ao início do Meu Drive ou de um drive compartilhado. Serve para duas coisas: achar uma
+   pasta pelo nome (o cartão de um material aponta para a pasta da arte) e abrir, dentro do Criativo, uma
+   pasta a partir do endereço dela. Vale a mesma regra de quem vê o quê. */
+const PASTA_MIME = 'application/vnd.google-apps.folder';
+const simples = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+// as palavras de um texto, sem acento, sem maiúscula e sem pontuação
+const palavras = (s) => simples(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+// o nome como o rclone mostra: ele troca o que não pode aparecer num caminho ("/" vira "／", "." vira "．")
+function nomeNoCaminho(n) {
+  // eslint-disable-next-line no-control-regex
+  if (!n || /[\u0000-\u001f\u007f␀-␡‛／．]/.test(n)) return ''; // nome raro demais para adivinhar: fica de fora
+  if (n === '.') return '．';
+  if (n === '..') return '．．';
+  return n.replace(/\//g, '／');
+}
+const ficha = (f) => ({
+  n: typeof f.name === 'string' ? f.name : '',
+  pai: Array.isArray(f.parents) && ID_OK.test(f.parents[0] || '') ? f.parents[0] : '',
+  pasta: f.mimeType === PASTA_MIME, lixo: f.trashed === true,
+});
+const nos = new Map(); // código da pasta -> { em, pr: promessa de { n, pai, pasta, lixo } ou de null (não existe) }
+function porNo(id, pr) {
+  if (nos.size > 5000) nos.clear();
+  nos.set(id, { em: Date.now(), pr });
+  pr.catch(() => { const x = nos.get(id); if (x && x.pr === pr) nos.delete(id); });
+  return pr;
+}
+const vagaNo = fila(8, 3000);
+function no(id) {
+  const g = nos.get(id);
+  if (g && Date.now() - g.em < 10 * 60000) return g.pr;
+  return porNo(id, vagaNo(async () => {
+    const r = await google(`${G_API}/drive/v3/files/${id}?fields=id,name,mimeType,parents,trashed&supportsAllDrives=true`, { signal: AbortSignal.timeout(15000) });
+    if (!r.ok) {
+      if (r.body) await r.body.cancel().catch(() => {});
+      if (r.status === 404) return null;
+      throw new Error(`pasta: o Google respondeu ${r.status}`);
+    }
+    return ficha(await r.json());
+  }));
+}
+let raizPr = null; // o código do início do Meu Drive (não muda)
+function raizMeu() {
+  if (!raizPr) {
+    raizPr = (async () => {
+      const r = await google(`${G_API}/drive/v3/files/root?fields=id`, { signal: AbortSignal.timeout(15000) });
+      if (!r.ok) { if (r.body) await r.body.cancel().catch(() => {}); throw new Error(`início do Meu Drive: o Google respondeu ${r.status}`); }
+      const j = await r.json();
+      if (!j || !ID_OK.test(j.id || '')) throw new Error('início do Meu Drive: sem código');
+      return j.id;
+    })();
+    raizPr.catch(() => { raizPr = null; });
+  }
+  return raizPr;
+}
+// onde fica a pasta: { d: drive compartilhado ('' = Meu Drive), p: caminho }. null: não é pasta, foi para a
+// lixeira ou está fora do que este serviço mostra (por exemplo, só "compartilhada comigo").
+async function lugarDe(id) {
+  const raiz = PASTA_ID || await raizMeu(), comp = await compartilhados();
+  const nomes = [];
+  let atual = id;
+  for (let i = 0; i < 40; i++) {
+    if (atual === raiz) return { d: '', p: nomes.reverse().join('/') };
+    if (comp.some((x) => x.id === atual)) return { d: atual, p: nomes.reverse().join('/') };
+    const x = await no(atual);
+    if (!x || x.lixo || !x.pasta) return null;
+    const n = nomeNoCaminho(x.n);
+    if (!n || !x.pai) return null;
+    nomes.push(n);
+    atual = x.pai;
+  }
+  return null;
+}
+const buscas = new Map(); // texto procurado -> { em, pr: promessa da lista (ainda sem o filtro de quem vê o quê) }
+function buscar(q) {
+  const chave = q.toLowerCase(), g = buscas.get(chave);
+  if (g && Date.now() - g.em < 60000) return g.pr;
+  let inteira = true;
+  const pr = (async () => {
+    const u = new URL(G_API + '/drive/v3/files');
+    // o texto vai entre aspas simples: a barra e a aspa são "escapadas", como o Google pede.
+    // Duas buscas numa só, porque uma completa a outra: "name contains" acha pelo começo de cada palavra do nome,
+    // mas só com o acento certo; "fullText contains" não liga para acento, mas quer a palavra inteira.
+    const t = q.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    u.searchParams.set('q', `mimeType = '${PASTA_MIME}' and trashed = false and (name contains '${t}' or fullText contains '${t}')`);
+    u.searchParams.set('fields', 'files(id,name,parents)');
+    u.searchParams.set('pageSize', '100');
+    u.searchParams.set('corpora', 'allDrives');
+    u.searchParams.set('supportsAllDrives', 'true');
+    u.searchParams.set('includeItemsFromAllDrives', 'true');
+    const r = await google(u, { signal: AbortSignal.timeout(20000) });
+    if (!r.ok) { if (r.body) await r.body.cancel().catch(() => {}); throw new Error(`o Google respondeu ${r.status}`); }
+    const j = await r.json(), vistos = new Set(), achadas = [];
+    // a busca por texto olha também a descrição da pasta: aqui só vale o que está no nome
+    const pedacos = palavras(q);
+    for (const f of Array.isArray(j.files) ? j.files : []) {
+      if (!f || !ID_OK.test(f.id || '') || typeof f.name !== 'string' || !f.name || vistos.has(f.id)) continue;
+      const nome = palavras(f.name).join(' ');
+      if (!pedacos.every((w) => nome.includes(w))) continue;
+      vistos.add(f.id);
+      porNo(f.id, Promise.resolve(ficha({ ...f, mimeType: PASTA_MIME })));
+      achadas.push(f);
+    }
+    const fora = (await Promise.all(achadas.map(async (f) => {
+      let l = null;
+      try { l = await lugarDe(f.id); } catch (e) { inteira = false; console.error('buscar (onde fica a pasta):', e.message); }
+      return l && l.p ? { n: f.name, id: f.id, d: l.d, p: l.p } : null;
+    }))).filter(Boolean);
+    // primeiro o nome igual ao procurado, depois os que começam com ele e, por fim, o resto, em ordem alfabética
+    const alvo = simples(q), peso = (n) => { const s = simples(n); return s === alvo ? 0 : s.startsWith(alvo) ? 1 : 2; };
+    fora.sort((a, b) => peso(a.n) - peso(b.n) || ordem.compare(a.n, b.n) || ordem.compare(a.p, b.p));
+    if (!inteira) { const x = buscas.get(chave); if (x && x.pr === pr) buscas.delete(chave); } // faltou alguma: não fica guardada
+    return fora;
+  })();
+  if (buscas.size > 200) buscas.clear();
+  buscas.set(chave, { em: Date.now(), pr });
+  pr.catch(() => { const x = buscas.get(chave); if (x && x.pr === pr) buscas.delete(chave); });
+  return pr;
+}
+
+/* ---------- espaço: quanto já foi usado e quanto a conta tem ----------
+   Quem responde é o Google, pelo rclone. Em conta de organização (Google Workspace), o Google informa o
+   limite e o uso da organização inteira, não só os desta conta. */
+let espacoEm = 0, espacoVal = null;
+async function espaco() {
+  if (espacoVal && Date.now() - espacoEm < 10 * 60000) return espacoVal;
+  try {
+    const r = await rc('operations/about', { fs: 'gdrive:' });
+    const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+    const total = num(r.total), livre = num(r.free), noDrive = num(r.used), outros = num(r.other);
+    // usado: tudo o que conta para o limite (o Drive e os outros serviços do Google), como o Google mostra
+    const usado = total !== null && livre !== null ? Math.max(0, total - livre) : noDrive === null ? null : noDrive + (outros || 0);
+    if (usado === null) throw new Error('o Google não informou o espaço');
+    espacoVal = { usado, total: total || null }; // sem total: conta sem limite
+    espacoEm = Date.now();
+  } catch (e) {
+    if (!espacoVal) throw e;
+    // não deu para perguntar agora: fica com o último número e tenta de novo em 1 minuto
+    console.error('espaço:', e.message);
+    espacoEm = Date.now() - 9 * 60000;
+  }
+  return espacoVal;
+}
 
 const SEGURO = { 'x-content-type-options': 'nosniff', 'cross-origin-resource-policy': 'cross-origin', 'referrer-policy': 'no-referrer' };
 // nome do arquivo no download: uma versão simples para navegador antigo e a completa (com acento) para os outros
@@ -554,6 +728,7 @@ function lerCorpo(req) {
   });
 }
 
+const ROTAS = new Set(['/listar', '/buscar', '/onde', '/espaco']);
 const srv = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x'), caminho = url.pathname.replace(/\/+$/, '') || '/';
@@ -564,17 +739,55 @@ const srv = http.createServer(async (req, res) => {
     // miniatura, ver e baixar: /mini/<bilhete>/<arquivo>, /ver/... e /baixar/...
     const mm = (req.method === 'GET' || req.method === 'HEAD') && /^\/(mini|ver|baixar)\/([a-f0-9]{48})\/([A-Za-z0-9_-]{5,200})$/.exec(caminho);
     if (mm) return await midia(req, res, mm[1], mm[2], mm[3], url.searchParams.get('g') === '1');
-    if (req.method !== 'POST' || caminho !== '/listar') return responder(req, res, 404, { ok: false, erro: 'nao_encontrado' });
-    if (demais(req)) return responder(req, res, 429, { ok: false, erro: 'muitos_pedidos' });
+    // /listar (uma pasta), /buscar (pastas pelo nome), /onde (o caminho de uma pasta pelo código) e /espaco
+    if (req.method !== 'POST' || !ROTAS.has(caminho)) return responder(req, res, 404, { ok: false, erro: 'nao_encontrado' });
+    if (demais(req) || (caminho === '/buscar' && demais(req, 'busca', 90))) return responder(req, res, 429, { ok: false, erro: 'muitos_pedidos' });
     if (faltando.length) return responder(req, res, 503, { ok: false, erro: 'config' });
 
     const corpo = await lerCorpo(req);
     if (!corpo) return responder(req, res, 400, { ok: false, erro: 'pedido' });
+    // o começo do Drive é a primeira coisa que a página pede. Para uma sessão que este serviço já conferiu e aceitou,
+    // a lista e os drives compartilhados já vão sendo buscados enquanto a sessão é conferida de novo (ficam guardados
+    // aqui e só saem depois da conferência). Sessão desconhecida ou sem permissão não faz o rclone trabalhar.
+    if (caminho === '/listar' && vivo && !corpo.novo && (corpo.d === undefined || corpo.d === '') && (corpo.p === undefined || corpo.p === '') && conhecida(corpo.token)) {
+      compartilhados().catch(() => {}); listar('', '', false).catch(() => {});
+    }
     let eu;
     try { eu = await quem(corpo.token); } catch (e) { console.error('conferir a sessão:', e.message); return responder(req, res, 502, { ok: false, erro: 'banco' }); }
     if (!eu) return responder(req, res, 401, { ok: false, erro: 'sessao' });
     const al = alcance(eu);
     if (al === 'nada') return responder(req, res, 403, { ok: false, erro: 'permissao' });
+
+    if (caminho === '/espaco') {
+      if (!vivo) return responder(req, res, 502, { ok: false, erro: 'drive' });
+      try { const e = await espaco(); return responder(req, res, 200, { ok: true, usado: e.usado, total: e.total }); } catch (e) {
+        console.error('espaço:', e.message);
+        return responder(req, res, 502, { ok: false, erro: 'drive' });
+      }
+    }
+    if (caminho === '/buscar' || caminho === '/onde') {
+      // precisam falar direto com o Google (com o aplicativo do Google próprio)
+      if (!MIDIA) return responder(req, res, 503, { ok: false, erro: 'sem_busca' });
+      if (caminho === '/buscar') {
+        // eslint-disable-next-line no-control-regex
+        const q = typeof corpo.q === 'string' && corpo.q.length <= 400 ? corpo.q.normalize('NFC').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim() : '';
+        if (q.length < 2 || q.length > 80) return responder(req, res, 400, { ok: false, erro: 'pedido' });
+        if (!vivo) return responder(req, res, 502, { ok: false, erro: 'drive' });
+        let achadas;
+        try { achadas = await buscar(q); } catch (e) { console.error('buscar:', e.message); return responder(req, res, 502, { ok: false, erro: 'drive' }); }
+        // só o que esta pessoa pode abrir
+        const itens = achadas.filter((x) => podeAbrir(al, x.d, x.p));
+        return responder(req, res, 200, { ok: true, itens: itens.slice(0, 40).map((x) => ({ n: x.n, d: x.d, p: x.p, link: `https://drive.google.com/drive/folders/${x.id}` })), ...(itens.length > 40 ? { cortado: true } : {}) });
+      }
+      const id = typeof corpo.id === 'string' ? corpo.id : '';
+      if (!ID_OK.test(id)) return responder(req, res, 400, { ok: false, erro: 'pedido' });
+      if (!vivo) return responder(req, res, 502, { ok: false, erro: 'drive' });
+      let l;
+      try { l = await lugarDe(id); } catch (e) { console.error('onde fica a pasta:', e.message); return responder(req, res, 502, { ok: false, erro: 'drive' }); }
+      if (!l) return responder(req, res, 404, { ok: false, erro: 'nao_encontrado' });
+      if (!podeAbrir(al, l.d, l.p)) return responder(req, res, 403, { ok: false, erro: 'permissao' });
+      return responder(req, res, 200, { ok: true, d: l.d, p: l.p });
+    }
 
     const p = caminhoOk(corpo.p === undefined ? '' : corpo.p);
     const d = corpo.d === undefined || corpo.d === '' ? '' : String(corpo.d);
@@ -598,6 +811,7 @@ const srv = http.createServer(async (req, res) => {
     if (parte) fora.parte = true;
     // para a tela em que o admin escolhe as pastas de cada pessoa (com DRIVE_QUEM=admin a escolha não vale: só admins veem)
     if (inicio && eu.papel === 'admin') { fora.padrao = PADRAO; if (QUEM === 'admin') fora.fechado = true; }
+    if (inicio && MIDIA) fora.busca = true; // dá para procurar pasta pelo nome e abrir uma pasta pelo endereço dela
     if (MIDIA && !(parte && inicio)) fora.b = bilheteDe(corpo.token, eu.marca, d, p, lista);
     return responder(req, res, 200, fora);
   } catch (e) {
