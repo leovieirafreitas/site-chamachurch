@@ -182,8 +182,9 @@ vídeos, pautas), no estilo de um quadro do Trello. Não aparece no menu do site
 - **Vistas:** Quadro (colunas por andamento, arrastar muda o andamento), Campanhas (uma coluna por campanha,
   arrastar muda a campanha), Lista e Calendário (no ano mostra os 12 meses, no mês uma coluna por semana, na
   semana os 7 dias, e arrastar muda a data).
-- **Meu time:** o admin convida, troca o papel e remove. Clicar em alguém do time na lateral mostra só os
-  materiais dessa pessoa.
+- **Meu time:** um item só na lateral, que abre uma página no lugar dos materiais (o menu lateral continua o
+  mesmo). Nela ficam as pessoas, os convites e, para o admin, o que cada pessoa vê no Google Drive. O admin
+  convida, troca o papel e remove. "Materiais", ao lado de cada pessoa, leva ao quadro só com os materiais dela.
   - *Convidar:* basta digitar o e-mail. Quem já tem cadastro no banco (Área do Membro ou admin do site) aparece
     na hora, com o nome, pronto para convidar. Quem não tem também pode ser convidado: escreve o próprio nome
     quando entra.
@@ -201,11 +202,22 @@ vídeos, pautas), no estilo de um quadro do Trello. Não aparece no menu do site
   fonte), não os do navegador.
 - **Caixas de escolha:** campanha, andamento, prioridade, período (no celular) e papel abrem uma lista com o
   visual do Criativo, não a lista do navegador. Funcionam também pelo teclado.
-- **Google Drive:** na lateral aparece "Google Drive" com dois grupos que abrem e fecham: **Meu Drive** (as pastas
-  da conta) e **Drives compartilhados** (os drives do Workspace, onde o time trabalha). O painel lembra quais
-  ficaram abertos. Clicar numa pasta mostra o que tem dentro;
-  clicar num arquivo abre o Google Drive em outra aba. É só leitura: o Criativo não envia, não muda e não apaga
-  nada no Drive, e nenhum arquivo fica guardado no servidor (só os nomes passam por ele).
+- **Google Drive:** na lateral aparecem só duas entradas, **Drives compartilhados** (os drives do Workspace, onde
+  o time trabalha) e **Meu Drive** (as pastas da conta). Cada uma abre uma página no lugar dos materiais, com o
+  mesmo menu lateral: a lateral não cresce com as pastas.
+  - *Duas formas de ver* (o botão fica em cima da pasta, e o painel lembra a escolha): **Lista**, um arquivo
+    embaixo do outro, com a miniatura das fotos e dos vídeos; e **Grade**, com as miniaturas grandes lado a lado,
+    para bater o olho no que tem na pasta.
+  - *Cada arquivo tem três caminhos:* **ver aqui dentro** (clicar no arquivo abre a foto, o vídeo ou o áudio no
+    próprio Criativo, com anterior e próximo), **baixar** (o botão da seta, na lista, na grade e no visualizador)
+    e **Abrir no Google Drive ↗** (dentro do visualizador). Ninguém precisa entrar no Google para ver ou baixar.
+  - *O que não abre aqui:* documentos do Google (Docs, Planilhas, Apresentações) só abrem no Google Drive; vídeo
+    em formato de edição (ProRes, MXF, MKV) o navegador não toca, e a tela oferece baixar; foto HEIC ou RAW
+    aparece na prévia do Google, e o original vem baixando.
+  - *Cada pessoa vê as pastas que o admin escolher*, em **Meu time** → botão "Drive" da pessoa: **Tudo**, **Só o
+    que eu escolher** (marca os drives compartilhados e as pastas do Meu Drive) ou **Nada**. A pessoa vê cada
+    item marcado e tudo o que está dentro dele. A mudança vale em até meio minuto. Admin sempre vê tudo.
+  - É só leitura: o Criativo não envia, não muda e não apaga nada no Drive.
 - **Ao mesmo tempo:** o que uma pessoa muda aparece para as outras em até 15 segundos. Se duas mexem no mesmo
   material, a segunda vê o que mudou antes de gravar por cima. Só aparece aviso se a conexão cair.
 
@@ -229,12 +241,22 @@ Variáveis do serviço no Easypanel:
 | `DRIVE_CLIENT_ID`, `DRIVE_CLIENT_SECRET` | O "aplicativo" do Google do próprio Chama Church, com o qual a autorização foi gerada (ver abaixo). |
 | `SUPABASE_URL`, `SUPABASE_KEY` | O banco do site (os mesmos valores de `js/config.js`). |
 | `ORIGENS` | Endereços do site que podem chamar o serviço, separados por vírgula. |
-| `DRIVE_QUEM` | `admin` (padrão): só os admins do Criativo veem o Drive. `time`: todo o time vê. |
+| `DRIVE_QUEM` | `admin` (padrão): só os admins do Criativo veem o Drive. `time`: o time também vê, cada pessoa com as pastas que o admin escolher. |
+| `DRIVE_PADRAO` | O que vê quem ainda não teve as pastas escolhidas: `tudo` (padrão) ou `nada`. Só vale com `DRIVE_QUEM=time`. |
 | `DRIVE_PASTA_ID` | Opcional. Mostra só o que está dentro de uma pasta (o código que aparece no endereço da pasta no Drive). Vazio: o "Meu Drive" inteiro e os drives compartilhados da conta. |
 
-O que o time vê é o que a conta Google autorizada enxerga. Antes de trocar `DRIVE_QUEM` para `time`, vale
-prender o serviço a uma pasta com `DRIVE_PASTA_ID`, para ninguém ver pastas que não são do Criativo. Abrir um
-arquivo continua dependendo do acesso que a pessoa tem no próprio Google Drive.
+**Quem vê o quê.** O serviço enxerga o que a conta Google autorizada enxerga. Com `DRIVE_QUEM=time`, cada
+pessoa vê o que o admin escolheu para ela em **Meu time** (fica guardado na pessoa, coluna `drive` de
+`criativo_equipe`); quem ainda não teve escolha segue o `DRIVE_PADRAO`. Quem confere é o serviço, a cada pedido:
+esconder na tela não é a proteção. Para o time começar sem ver nada até o admin liberar, use `DRIVE_PADRAO=nada`.
+
+**Ver e baixar.** Ao listar uma pasta, o serviço entrega junto um "bilhete" daquela pasta (um código sorteado,
+que vale 12 horas e só funciona enquanto a sessão da pessoa valer e ela ainda puder ver a pasta). É com ele que
+a página pede a miniatura, o arquivo para ver e o arquivo para baixar. A sessão da pessoa e a autorização do
+Google nunca vão no endereço. O arquivo vem do Google e passa direto pelo serviço até o navegador: **nada é
+gravado no disco do servidor**, nem miniatura, nem vídeo. Ele usa a internet do servidor enquanto alguém assiste
+ou baixa; o disco, não. Vídeo muito pesado (4K bruto) demora para começar: nesses casos, baixar é o caminho.
+"Abrir no Google Drive" continua dependendo do acesso que a pessoa tem no próprio Google.
 
 Depois de mudar uma variável, clique em **Implantar** no serviço `criativo-drive`.
 

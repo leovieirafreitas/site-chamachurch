@@ -51,6 +51,15 @@ alter table public.criativo_equipe drop constraint if exists criativo_equipe_pap
 update public.criativo_equipe set papel = 'editor' where papel = 'membro';
 alter table public.criativo_equipe add constraint criativo_equipe_papel_check check (papel in ('admin', 'editor', 'leitor'));
 alter table public.criativo_equipe alter column papel set default 'leitor';
+-- Google Drive: o que esta pessoa vê (quem define é o admin, em "Meu time").
+--   nulo                      ninguém escolheu ainda: vale o padrão do serviço do Drive (DRIVE_PADRAO, que
+--                             começa em "tudo": vê tudo o que a conta do Google ligada ao Criativo enxerga)
+--   {"t":"tudo"}              vê tudo
+--   {"t":"nada"}              não vê o Drive
+--   {"t":"sel","m":[..],"c":[..]}  só as pastas do Meu Drive listadas em "m" (pelo nome) e os drives
+--                             compartilhados listados em "c" (pelo código)
+-- Admin sempre vê tudo. Quem aplica a regra é o serviço do Drive (pasta drive/ do site).
+alter table public.criativo_equipe add column if not exists drive jsonb;
 
 -- código de entrada enviado por e-mail (só o "hash" fica guardado)
 create table if not exists public.criativo_codigos (
@@ -389,7 +398,8 @@ begin
         'id', e.id, 'nome', e.nome, 'papel', e.papel,
         'pend', e.aceito_em is null,
         'email', case when v_papel = 'admin' then e.email end,
-        'acesso', case when v_papel = 'admin' then e.ultimo_acesso end
+        'acesso', case when v_papel = 'admin' then e.ultimo_acesso end,
+        'drive', case when v_papel = 'admin' then e.drive end
       ) order by e.created_at, e.id), '[]'::json)
       from public.criativo_equipe e
       where e.aceito_em is not null or v_papel = 'admin'
@@ -742,7 +752,8 @@ $$;
 
 -- ---------- 12. quem é o dono da sessão (serviço do Google Drive) ----------
 -- O serviço que mostra as pastas do Google Drive (pasta drive/ do site) chama esta função antes de
--- responder: só quem está no time (convite aceito) recebe as pastas, e ele fica sabendo o papel.
+-- responder: só quem está no time (convite aceito) recebe as pastas, e ele fica sabendo o papel e
+-- o que o admin liberou para a pessoa (coluna drive).
 -- Não devolve nome nem e-mail.
 create or replace function public.criativo_quem(p_token text)
 returns json
@@ -752,10 +763,72 @@ security definer
 set search_path = ''
 as $$
   select coalesce(
-    (select json_build_object('ok', true, 'id', e.id, 'papel', e.papel)
+    (select json_build_object('ok', true, 'id', e.id, 'papel', e.papel, 'drive', e.drive)
        from public.criativo_equipe e
       where e.id = public.criativo_pessoa(p_token)),
     json_build_object('ok', false, 'error', 'sessao'));
+$$;
+
+-- ---------- 13. Google Drive: o que cada pessoa vê (só admin define) ----------
+-- p_drive: nulo = volta ao padrão do serviço; {"t":"tudo"} = vê tudo; {"t":"nada"} = não vê;
+-- {"t":"sel","m":[nomes de pastas do Meu Drive],"c":[códigos de drives compartilhados]} = só o que está nas listas.
+-- Respostas: ok, sessao, permissao, dados (formato errado), nao_encontrado.
+create or replace function public.criativo_drive_definir(p_token text, p_id uuid, p_drive jsonb)
+returns json
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_eu    uuid := public.criativo_pessoa(p_token);
+  v_papel text;
+  v_m     jsonb;
+  v_c     jsonb;
+  v_ok    jsonb;
+begin
+  if v_eu is null then
+    return json_build_object('ok', false, 'error', 'sessao');
+  end if;
+  select e.papel into v_papel from public.criativo_equipe e where e.id = v_eu;
+  if v_papel <> 'admin' then
+    return json_build_object('ok', false, 'error', 'permissao');
+  end if;
+
+  if p_drive is null or jsonb_typeof(p_drive) = 'null' then
+    v_ok := null;
+  elsif jsonb_typeof(p_drive) <> 'object' then
+    return json_build_object('ok', false, 'error', 'dados');
+  elsif p_drive ->> 't' in ('tudo', 'nada') then
+    v_ok := jsonb_build_object('t', p_drive ->> 't');
+  elsif p_drive ->> 't' = 'sel' then
+    v_m := coalesce(p_drive -> 'm', '[]'::jsonb);
+    v_c := coalesce(p_drive -> 'c', '[]'::jsonb);
+    if jsonb_typeof(v_m) <> 'array' or jsonb_typeof(v_c) <> 'array'
+       or jsonb_array_length(v_m) > 200 or jsonb_array_length(v_c) > 200 then
+      return json_build_object('ok', false, 'error', 'dados');
+    end if;
+    -- pasta: um nome (sem barra); drive compartilhado: o código que o Google dá
+    if exists (select 1 from jsonb_array_elements(v_m) x
+               where jsonb_typeof(x) <> 'string' or length(x #>> '{}') not between 1 and 255 or (x #>> '{}') like '%/%')
+       or exists (select 1 from jsonb_array_elements(v_c) x
+                  where jsonb_typeof(x) <> 'string' or (x #>> '{}') !~ '^[A-Za-z0-9_-]{5,200}$') then
+      return json_build_object('ok', false, 'error', 'dados');
+    end if;
+    v_ok := jsonb_build_object(
+      't', 'sel',
+      'm', (select coalesce(jsonb_agg(n order by n), '[]'::jsonb) from (select distinct x #>> '{}' as n from jsonb_array_elements(v_m) x) a),
+      'c', (select coalesce(jsonb_agg(n order by n), '[]'::jsonb) from (select distinct x #>> '{}' as n from jsonb_array_elements(v_c) x) a));
+  else
+    return json_build_object('ok', false, 'error', 'dados');
+  end if;
+
+  update public.criativo_equipe set drive = v_ok where id = p_id;
+  if not found then
+    return json_build_object('ok', false, 'error', 'nao_encontrado');
+  end if;
+  perform public.criativo_tocar();
+  return json_build_object('ok', true, 'id', p_id);
+end;
 $$;
 
 -- ---------- quem pode chamar o quê ----------
@@ -773,6 +846,7 @@ revoke execute on function public.criativo_equipe_remover(text, uuid) from publi
 revoke execute on function public.criativo_meu_nome(text, text) from public;
 revoke execute on function public.criativo_convite_aceitar(text) from public;
 revoke execute on function public.criativo_equipe_buscar(text, text) from public;
+revoke execute on function public.criativo_drive_definir(text, uuid, jsonb) from public;
 revoke execute on function public.criativo_quem(text) from public;
 grant execute on function public.criativo_pedir_codigo(text) to anon, authenticated;
 grant execute on function public.criativo_entrar(text, text) to anon, authenticated;
@@ -786,6 +860,7 @@ grant execute on function public.criativo_meu_nome(text, text) to anon, authenti
 grant execute on function public.criativo_convite_aceitar(text) to anon, authenticated;
 grant execute on function public.criativo_equipe_buscar(text, text) to anon, authenticated;
 grant execute on function public.criativo_quem(text) to anon, authenticated;
+grant execute on function public.criativo_drive_definir(text, uuid, jsonb) to anon, authenticated;
 
 -- ---------- primeiros administradores da equipe ----------
 -- Só quando a equipe ainda está vazia: quem já é admin do site começa como admin do Criativo
