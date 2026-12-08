@@ -43,6 +43,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { Readable, pipeline } from 'node:stream';
+import zlib from 'node:zlib';
 
 const env = process.env;
 const PORTA = Number(env.PORT) || 8080;
@@ -63,6 +64,8 @@ const G_API = GOOGLE_TESTE || 'https://www.googleapis.com';
 const G_TOKEN = GOOGLE_TESTE ? GOOGLE_TESTE + '/token' : 'https://oauth2.googleapis.com/token';
 const MAX_MINI = 8 * 1024 * 1024; // uma miniatura maior que isto não é miniatura
 const MAX_FLUXOS = 32;            // arquivos passando ao mesmo tempo (ver e baixar)
+// baixar a pasta inteira (um .zip montado na hora): até onde vai
+const MAX_ZIP_ARQS = 2000, MAX_ZIP_BYTES = (RC_FORA && Number(env.ZIP_MAX_BYTES)) || 3.5 * 1024 ** 3, MAX_ZIPS = 4; // (o limite menor é só para os testes)
 
 // a autorização do Google vem em base64 para não depender de aspas na tela de variáveis do Easypanel
 function lerToken() {
@@ -80,6 +83,12 @@ const APP_SEGREDO = APP_ID ? env.DRIVE_CLIENT_SECRET : '';
 // ver e baixar por aqui: precisa do aplicativo do Google próprio (é com ele que este serviço renova a autorização)
 const RENOVAR = TOKEN ? JSON.parse(TOKEN).refresh_token : '';
 const MIDIA = !!(RENOVAR && APP_ID);
+// relé de vídeo (opcional): um serviço pequeno numa rede perto de quem assiste (Cloudflare Workers). Quem assiste
+// pega o vídeo por ele, direto do Google, sem passar por este servidor. Ele pergunta aqui, a cada vídeo, se pode
+// (com a chave abaixo), e este serviço confere o bilhete, a sessão e a permissão como sempre.
+const RELE_URL = (env.RELE_URL || '').trim().replace(/\/+$/, '');
+const RELE_CHAVE = /^[\x21-\x7e]{32,200}$/.test(env.RELE_CHAVE || '') ? env.RELE_CHAVE : '';
+const RELE = MIDIA && RELE_CHAVE && (/^https:\/\/[a-z0-9.-]+$/i.test(RELE_URL) || (RC_FORA && /^http:\/\/localhost:\d+$/.test(RELE_URL))) ? RELE_URL : '';
 const faltando = [!SUPABASE_URL && 'SUPABASE_URL', !SUPABASE_KEY && 'SUPABASE_KEY', !TOKEN && !RC_FORA && 'DRIVE_TOKEN'].filter(Boolean);
 
 /* ---------- rclone: roda aqui dentro, só para este serviço ---------- */
@@ -122,10 +131,10 @@ async function esperarRclone(este) {
   }
 }
 
-async function rc(caminho, corpo) {
+async function rc(caminho, corpo, espera = 30000) {
   const cab = { 'content-type': 'application/json' };
   if (!RC_FORA) cab.authorization = 'Basic ' + Buffer.from('criativo:' + RC_SENHA).toString('base64');
-  const r = await fetch(`${RC}/${caminho}`, { method: 'POST', headers: cab, body: JSON.stringify(corpo), signal: AbortSignal.timeout(30000) });
+  const r = await fetch(`${RC}/${caminho}`, { method: 'POST', headers: cab, body: JSON.stringify(corpo), signal: AbortSignal.timeout(espera) });
   const j = await r.json().catch(() => null);
   if (!r.ok) throw Object.assign(new Error((j && j.error) || `rclone respondeu ${r.status}`), { rclone: true });
   return j || {};
@@ -592,6 +601,31 @@ function anexo(nome) {
 }
 const cors = (req) => (req.headers.origin && ORIGENS.includes(req.headers.origin) ? { 'access-control-allow-origin': req.headers.origin, vary: 'Origin' } : {});
 
+// confere um pedido feito com o bilhete: o bilhete, a sessão, a permissão e (se for o caso) o arquivo.
+// Devolve { status } quando recusa; senão { t: o bilhete, a: o arquivo, tela: o tipo com que ele abre na página }.
+// Com id null o pedido é pela pasta inteira do bilhete.
+async function conferir(b, id, tipo) {
+  if (faltando.length || !MIDIA) return { status: 503 };
+  const t = bilhetes.get(b);
+  if (!t || t.ate < Date.now()) { apagarBilhete(b); return { status: 403 }; }
+  let eu;
+  try { eu = await quem(t.token); } catch (e) { console.error('conferir a sessão:', e.message); return { status: 502 }; }
+  if (!eu) { apagarBilhete(b); return { status: 401 }; }
+  const al = alcance(eu);
+  // no início do Meu Drive, quem tem pastas escolhidas não vê os arquivos soltos
+  if (!podeAbrir(al, t.d, t.p) || (al !== 'tudo' && !t.d && !t.p)) return { status: 403 };
+  if (id === null) return { t };
+  let a = t.lista.porId.get(id);
+  if (!a) {
+    // arquivo que chegou depois da lista: confere de novo na pasta
+    try { const l = await listar(t.d, t.p, false); if (l !== t.lista) { t.lista = l; a = l.porId.get(id); } } catch { /* fica sem */ }
+  }
+  if (!a) return { status: 404 };
+  const tela = tipo === 'ver' ? a.tela : '';
+  if (tipo !== 'mini' && (a.google || (tipo === 'ver' && !tela))) return { status: 415 };
+  return { t, a, tela };
+}
+
 let fluxos = 0;
 async function midia(req, res, tipo, b, id, grande) {
   const fim = (status, extra) => {
@@ -600,23 +634,9 @@ async function midia(req, res, tipo, b, id, grande) {
     res.end(req.method === 'HEAD' ? '' : status === 200 ? 'ok' : 'Não foi possível abrir este arquivo.');
   };
   if (demais(req, 'midia', 3000)) return fim(429);
-  if (faltando.length || !MIDIA) return fim(503);
-  const t = bilhetes.get(b);
-  if (!t || t.ate < Date.now()) { apagarBilhete(b); return fim(403); }
-  let eu;
-  try { eu = await quem(t.token); } catch (e) { console.error('conferir a sessão:', e.message); return fim(502); }
-  if (!eu) { apagarBilhete(b); return fim(401); }
-  const al = alcance(eu);
-  // no início do Meu Drive, quem tem pastas escolhidas não vê os arquivos soltos
-  if (!podeAbrir(al, t.d, t.p) || (al !== 'tudo' && !t.d && !t.p)) return fim(403);
-  let a = t.lista.porId.get(id);
-  if (!a) {
-    // arquivo que chegou depois da lista: confere de novo na pasta
-    try { const l = await listar(t.d, t.p, false); if (l !== t.lista) { t.lista = l; a = l.porId.get(id); } } catch { /* fica sem */ }
-  }
-  if (!a) return fim(404);
-  const tela = tipo === 'ver' ? a.tela : '';
-  if (tipo !== 'mini' && (a.google || (tipo === 'ver' && !tela))) return fim(415);
+  const c = await conferir(b, id, tipo);
+  if (c.status) return fim(c.status);
+  const { t, a, tela } = c;
   if (req.method === 'HEAD') return fim(200); // a página confere antes de baixar: aqui ainda não se fala com o Google
 
   if (tipo === 'mini') {
@@ -696,6 +716,181 @@ async function midia(req, res, tipo, b, id, grande) {
   }
 }
 
+/* ---------- baixar a pasta inteira ----------
+   Um .zip montado na hora: cada arquivo vem do Google e segue para o navegador, um depois do outro, sem
+   ficar aqui (nem em disco, nem inteiro na memória). Entram os arquivos da pasta e das pastas de dentro.
+   Ficam de fora os vídeos (vídeo se baixa pelo Google Drive, que é mais rápido) e os documentos do Google
+   (não são arquivos de verdade). Sem compressão: foto, PDF e arquivo de design já vêm comprimidos. */
+const TAB_CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = typeof zlib.crc32 === 'function' ? (buf, crc) => zlib.crc32(buf, crc)
+  : (buf, crc) => { let c = (crc ^ 0xffffffff) >>> 0; for (let i = 0; i < buf.length; i++) c = TAB_CRC[(c ^ buf[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+// data e hora no formato do .zip (hora de Manaus; o formato não guarda fuso)
+function dataZip(iso) {
+  const ms = Date.parse(iso || ''), d = new Date((Number.isFinite(ms) ? ms : Date.now()) - 4 * 3600000);
+  if (d.getUTCFullYear() < 1980 || d.getUTCFullYear() > 2107) return { hora: 0, dia: 0x21 };
+  return { hora: (d.getUTCHours() << 11) | (d.getUTCMinutes() << 5) | (d.getUTCSeconds() >> 1), dia: ((d.getUTCFullYear() - 1980) << 9) | ((d.getUTCMonth() + 1) << 5) | d.getUTCDate() };
+}
+// um pedaço de caminho que não atrapalha na hora de abrir o .zip (Windows incluído)
+// eslint-disable-next-line no-control-regex
+const pedacoZip = (n) => { const x = String(n).replace(/[\u0000-\u001f\u007f\\:*?"<>|]/g, '_').replace(/[. ]+$/, '').slice(0, 180); return !x || x === '.' || x === '..' ? '_' : x; };
+const planos = new Map(); // bilhete -> { em, pr: promessa do plano da pasta }
+function planoDaPasta(b, t) {
+  const g = planos.get(b);
+  if (g && Date.now() - g.em < 5 * 60000) return g.pr;
+  const pr = (async () => {
+    const fs = t.d ? `gdrive,team_drive=${t.d}:` : PASTA_ID ? `gdrive,root_folder_id=${PASTA_ID}:` : 'gdrive:';
+    let r;
+    try { r = await rc('operations/list', { fs, remote: t.p, opt: { recurse: true, filesOnly: true } }, 60000); } catch (e) {
+      // demorou demais para contar: é pasta para o Google Drive
+      if (e.name === 'TimeoutError' || e.name === 'AbortError') return { grande: true, arqs: [], bytes: 0, videos: 0, docs: 0 };
+      throw e;
+    }
+    const nome = pedacoZip(t.p.slice(t.p.lastIndexOf('/') + 1));
+    const arqs = [], usados = new Set();
+    let bytes = 0, videos = 0, docs = 0, total = 22;
+    for (const x of Array.isArray(r.list) ? r.list : []) {
+      if (!x || x.IsDir) continue;
+      const f = item(x, '', null);
+      if (!f) continue;
+      if (f.k === 'video') { videos++; continue; }
+      if (f.google || !f.id || f.tam === null) { docs++; continue; }
+      // o caminho dentro da pasta: o rclone devolve a partir do começo do drive
+      let rel = typeof x.Path === 'string' && x.Path ? x.Path : f.n;
+      if (rel.startsWith(t.p + '/')) rel = rel.slice(t.p.length + 1);
+      let caminho = [nome].concat(rel.split('/').map(pedacoZip)).join('/');
+      // dois arquivos com o mesmo nome na mesma pasta (o Drive deixa): o segundo ganha um número
+      for (let n = 2; usados.has(caminho.toLowerCase()); n++) caminho = caminho.replace(/( \(\d+\))?(\.[^./]{1,8})?$/, (_, __, ext) => ` (${n})${ext || ''}`);
+      usados.add(caminho.toLowerCase());
+      const nomeBuf = Buffer.from(caminho, 'utf8');
+      if (nomeBuf.length > 60000) { docs++; continue; }
+      arqs.push({ id: f.id, nomeBuf, tam: f.tam, ...dataZip(f.mod) });
+      bytes += f.tam;
+      total += 30 + nomeBuf.length + f.tam + 16 + 46 + nomeBuf.length;
+    }
+    arqs.sort((a, c) => Buffer.compare(a.nomeBuf, c.nomeBuf));
+    return { nome, arqs, bytes, videos, docs, total, grande: arqs.length > MAX_ZIP_ARQS || bytes > MAX_ZIP_BYTES };
+  })();
+  if (planos.size > 200) planos.clear();
+  planos.set(b, { em: Date.now(), pr });
+  pr.catch(() => { const x = planos.get(b); if (x && x.pr === pr) planos.delete(b); });
+  return pr;
+}
+
+let zips = 0;
+async function zipar(req, res, b) {
+  const fim = (status, extra) => {
+    if (res.headersSent || res.destroyed) return;
+    res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...SEGURO, ...cors(req), ...(extra || {}) });
+    res.end(req.method === 'HEAD' ? '' : status === 200 ? 'ok' : 'Não foi possível baixar esta pasta.');
+  };
+  if (demais(req, 'zip', 40)) return fim(429);
+  const c = await conferir(b, null, 'zip');
+  if (c.status) return fim(c.status);
+  const t = c.t;
+  if (!t.p) return fim(400); // o começo do Meu Drive ou um drive inteiro não se baixa de uma vez
+  if (!vivo) return fim(502);
+  let plano;
+  try { plano = await planoDaPasta(b, t); } catch (e) { console.error('baixar pasta:', e.message); return fim(502); }
+  if (plano.grande) return fim(413);
+  if (!plano.arqs.length) return fim(404);
+  if (req.method === 'HEAD') return fim(200);
+  if (zips >= MAX_ZIPS || fluxos >= MAX_FLUXOS) return fim(503, { 'retry-after': '10' });
+  zips++; fluxos++;
+  let solto = false, corta = new AbortController();
+  const soltar = () => { if (!solto) { solto = true; zips--; fluxos--; } };
+  res.on('close', () => { corta.abort(); soltar(); });
+  res.setTimeout(120000, () => res.destroy()); // quem parou de receber não fica segurando a vaga
+  const mandar = (buf) => new Promise((ok, falhou) => {
+    if (res.destroyed) return falhou(new Error('fechou'));
+    if (res.write(buf)) return ok();
+    const fechou = () => { res.off('drain', seguiu); falhou(new Error('fechou')); }, seguiu = () => { res.off('close', fechou); ok(); };
+    res.once('drain', seguiu); res.once('close', fechou);
+  });
+  try {
+    res.writeHead(200, { 'content-type': 'application/zip', 'content-disposition': anexo(plano.nome + '.zip'), 'content-length': plano.total, 'cache-control': 'private, no-store', ...SEGURO });
+    const centro = [];
+    let pos = 0;
+    for (const a of plano.arqs) {
+      // cabeçalho do arquivo: o tamanho e a conferência (CRC) vão depois dos dados, porque só se sabe ao terminar
+      const cab = Buffer.alloc(30);
+      cab.writeUInt32LE(0x04034b50, 0); cab.writeUInt16LE(20, 4); cab.writeUInt16LE(0x0808, 6); cab.writeUInt16LE(0, 8);
+      cab.writeUInt16LE(a.hora, 10); cab.writeUInt16LE(a.dia, 12); cab.writeUInt16LE(a.nomeBuf.length, 26);
+      const inicio = pos;
+      await mandar(Buffer.concat([cab, a.nomeBuf]));
+      pos += 30 + a.nomeBuf.length;
+      let crc = 0, veio = 0;
+      if (a.tam > 0) {
+        corta = new AbortController();
+        if (res.destroyed) throw new Error('fechou');
+        let relogio = setTimeout(() => corta.abort(), 30000); // tempo para o Google começar a responder e, depois, entre um pedaço e outro
+        try {
+          const up = await google(`${G_API}/drive/v3/files/${a.id}?alt=media&supportsAllDrives=true`, { headers: { 'accept-encoding': 'identity' }, signal: corta.signal });
+          if (up.status !== 200 || !up.body) { if (up.body) await up.body.cancel().catch(() => {}); throw new Error(`o Google respondeu ${up.status} num arquivo da pasta`); }
+          for await (const pedaco of up.body) {
+            clearTimeout(relogio); relogio = setTimeout(() => corta.abort(), 60000);
+            const buf = Buffer.from(pedaco.buffer, pedaco.byteOffset, pedaco.byteLength);
+            veio += buf.length;
+            if (veio > a.tam) throw new Error('um arquivo da pasta mudou de tamanho no meio do caminho');
+            crc = crc32(buf, crc);
+            await mandar(buf);
+          }
+        } finally { clearTimeout(relogio); }
+        if (veio !== a.tam) throw new Error('um arquivo da pasta mudou de tamanho no meio do caminho');
+      }
+      pos += a.tam;
+      const dep = Buffer.alloc(16);
+      dep.writeUInt32LE(0x08074b50, 0); dep.writeUInt32LE(crc >>> 0, 4); dep.writeUInt32LE(a.tam, 8); dep.writeUInt32LE(a.tam, 12);
+      await mandar(dep);
+      pos += 16;
+      const c = Buffer.alloc(46);
+      c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(0x0314, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(0x0808, 8); c.writeUInt16LE(0, 10);
+      c.writeUInt16LE(a.hora, 12); c.writeUInt16LE(a.dia, 14); c.writeUInt32LE(crc >>> 0, 16); c.writeUInt32LE(a.tam, 20); c.writeUInt32LE(a.tam, 24);
+      c.writeUInt16LE(a.nomeBuf.length, 28); c.writeUInt32LE((0o100644 << 16) >>> 0, 38); c.writeUInt32LE(inicio, 42);
+      centro.push(c, a.nomeBuf);
+    }
+    const dir = Buffer.concat(centro), fimZip = Buffer.alloc(22);
+    fimZip.writeUInt32LE(0x06054b50, 0); fimZip.writeUInt16LE(plano.arqs.length, 8); fimZip.writeUInt16LE(plano.arqs.length, 10);
+    fimZip.writeUInt32LE(dir.length, 12); fimZip.writeUInt32LE(pos, 16);
+    await mandar(Buffer.concat([dir, fimZip]));
+    res.end();
+    soltar();
+  } catch (e) {
+    soltar();
+    // a pasta mudou enquanto era baixada: o próximo pedido conta de novo
+    planos.delete(b);
+    if (e.message !== 'fechou' && !res.destroyed) console.error('baixar pasta:', corta.signal.aborted ? 'o Google parou de responder' : e.message);
+    // o navegador mostra o download como falho (um .zip pela metade não serve)
+    if (res.headersSent) res.destroy(); else fim(502);
+  }
+}
+
+/* ---------- relé de vídeo ----------
+   O relé (Cloudflare Workers) pergunta aqui se pode entregar um vídeo. A pergunta vem com a chave do relé;
+   este serviço confere o bilhete, a sessão e a permissão como em qualquer pedido e, se pode, devolve uma
+   autorização do Google que vence sozinha (só de leitura). O relé guarda a resposta por 1 minuto. */
+const chaveIgual = (dada) => crypto.timingSafeEqual(crypto.createHash('sha256').update(String(dada)).digest(), crypto.createHash('sha256').update(RELE_CHAVE).digest());
+async function rele(req, res) {
+  const json = (status, corpo) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); res.end(JSON.stringify(corpo)); };
+  if (!RELE) return json(404, { ok: false, erro: 'nao_encontrado' });
+  if (!chaveIgual(String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''))) {
+    if (demais(req, 'rele-errada', 30)) return json(429, { ok: false, erro: 'muitos_pedidos' });
+    return json(401, { ok: false, erro: 'chave' });
+  }
+  const corpo = await lerCorpo(req);
+  const b = corpo && typeof corpo.b === 'string' && /^[a-f0-9]{48}$/.test(corpo.b) ? corpo.b : '';
+  const id = corpo && typeof corpo.id === 'string' && ID_OK.test(corpo.id) ? corpo.id : '';
+  if (!b || !id) return json(400, { ok: false, erro: 'pedido' });
+  const c = await conferir(b, id, 'ver');
+  if (c.status) return json(200, { ok: false, status: c.status });
+  if (!/^(video|audio)\//.test(c.tela)) return json(200, { ok: false, status: 415 }); // o relé é só para o que toca
+  // "recusada": o Google recusou a autorização que o relé tinha (vem só a marca dela). Se é a mesma que está
+  // valendo aqui, renova; se aqui já há outra, é ela que segue (assim cada autorização recusada renova uma vez só)
+  const recusada = typeof corpo.recusada === 'string' && !!acessoAtual.t && corpo.recusada === crypto.createHash('sha256').update(acessoAtual.t).digest('hex').slice(0, 16);
+  let t;
+  try { t = await acesso(recusada); } catch (e) { console.error('relé:', e.message); return json(200, { ok: false, status: 502 }); }
+  return json(200, { ok: true, t, ate: acessoAtual.ate, tipo: c.tela });
+}
+
 /* ---------- pedidos ---------- */
 const pedidos = new Map(); // "tipo|quem pediu (endereço)" -> quantos neste minuto
 setInterval(() => pedidos.clear(), 60000).unref();
@@ -728,20 +923,25 @@ function lerCorpo(req) {
   });
 }
 
-const ROTAS = new Set(['/listar', '/buscar', '/onde', '/espaco']);
+const ROTAS = new Set(['/listar', '/buscar', '/onde', '/espaco', '/pasta']);
 const srv = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x'), caminho = url.pathname.replace(/\/+$/, '') || '/';
     if (req.method === 'OPTIONS') return responder(req, res, 204);
     if (req.method === 'GET' && (caminho === '/' || caminho === '/saude')) {
-      return responder(req, res, 200, { ok: true, servico: 'criativo-drive', rclone: vivo, configurado: !faltando.length, quem: QUEM, padrao: PADRAO, midia: MIDIA, app: APP_ID ? 'proprio' : 'rclone' });
+      return responder(req, res, 200, { ok: true, servico: 'criativo-drive', rclone: vivo, configurado: !faltando.length, quem: QUEM, padrao: PADRAO, midia: MIDIA, app: APP_ID ? 'proprio' : 'rclone', rele: !!RELE });
     }
     // miniatura, ver e baixar: /mini/<bilhete>/<arquivo>, /ver/... e /baixar/...
     const mm = (req.method === 'GET' || req.method === 'HEAD') && /^\/(mini|ver|baixar)\/([a-f0-9]{48})\/([A-Za-z0-9_-]{5,200})$/.exec(caminho);
     if (mm) return await midia(req, res, mm[1], mm[2], mm[3], url.searchParams.get('g') === '1');
+    // a pasta inteira num .zip: /zip/<bilhete>
+    const mz = (req.method === 'GET' || req.method === 'HEAD') && /^\/zip\/([a-f0-9]{48})$/.exec(caminho);
+    if (mz) return await zipar(req, res, mz[1]);
+    // o relé de vídeo perguntando se pode entregar um arquivo
+    if (req.method === 'POST' && caminho === '/rele') return await rele(req, res);
     // /listar (uma pasta), /buscar (pastas pelo nome), /onde (o caminho de uma pasta pelo código) e /espaco
     if (req.method !== 'POST' || !ROTAS.has(caminho)) return responder(req, res, 404, { ok: false, erro: 'nao_encontrado' });
-    if (demais(req) || (caminho === '/buscar' && demais(req, 'busca', 90))) return responder(req, res, 429, { ok: false, erro: 'muitos_pedidos' });
+    if (demais(req) || (caminho === '/buscar' && demais(req, 'busca', 90)) || (caminho === '/pasta' && demais(req, 'pasta', 40))) return responder(req, res, 429, { ok: false, erro: 'muitos_pedidos' });
     if (faltando.length) return responder(req, res, 503, { ok: false, erro: 'config' });
 
     const corpo = await lerCorpo(req);
@@ -803,6 +1003,18 @@ const srv = http.createServer(async (req, res) => {
       if (!sumiu) console.error('listar:', e.message);
       return responder(req, res, sumiu ? 404 : 502, { ok: false, erro: sumiu ? 'nao_encontrado' : 'drive' });
     }
+    if (caminho === '/pasta') {
+      // antes de baixar a pasta: quantos arquivos e quanto pesa (a página mostra e a pessoa confirma)
+      if (!MIDIA) return responder(req, res, 503, { ok: false, erro: 'sem_midia' });
+      if (!p) return responder(req, res, 400, { ok: false, erro: 'pedido' });
+      const b = bilheteDe(corpo.token, eu.marca, d, p, lista);
+      let plano;
+      try { plano = await planoDaPasta(b, bilhetes.get(b)); } catch (e) { console.error('baixar pasta:', e.message); return responder(req, res, 502, { ok: false, erro: 'drive' }); }
+      const conta = { arquivos: plano.arqs.length, bytes: plano.bytes, videos: plano.videos, docs: plano.docs };
+      if (plano.grande) return responder(req, res, 200, { ok: false, erro: 'grande', ...conta });
+      if (!plano.arqs.length) return responder(req, res, 200, { ok: false, erro: 'vazia', ...conta });
+      return responder(req, res, 200, { ok: true, b, nome: plano.nome + '.zip', ...conta });
+    }
     const inicio = !d && !p, parte = al !== 'tudo';
     // quem tem pastas escolhidas: no início aparecem só elas (os arquivos soltos do Meu Drive, não)
     const fora = { ok: true, itens: parte && inicio ? lista.itens.filter((x) => x.pasta && al.m.has(x.n)) : lista.itens };
@@ -813,6 +1025,7 @@ const srv = http.createServer(async (req, res) => {
     if (inicio && eu.papel === 'admin') { fora.padrao = PADRAO; if (QUEM === 'admin') fora.fechado = true; }
     if (inicio && MIDIA) fora.busca = true; // dá para procurar pasta pelo nome e abrir uma pasta pelo endereço dela
     if (MIDIA && !(parte && inicio)) fora.b = bilheteDe(corpo.token, eu.marca, d, p, lista);
+    if (fora.b && RELE) fora.v = RELE; // por onde o vídeo e o áudio tocam (o relé); sem isto, tocam por aqui mesmo
     return responder(req, res, 200, fora);
   } catch (e) {
     console.error('erro:', e.message);

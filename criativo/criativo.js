@@ -925,6 +925,16 @@
   // endereço de um arquivo no serviço: mini (miniatura), ver (abre aqui) ou baixar
   const drvUrl = (tipo, b, x, q) => `${DRV_URL}/${tipo}/${b}/${encodeURIComponent(x.id)}${q || ''}`;
   const drvAbre = (x, b) => !!(b && x && x.id && !x.google); // dá para ver ou baixar por aqui
+  // vídeo não se baixa por aqui: o botão leva direto para o download do Google Drive (de lá vem mais rápido)
+  const drvFora = (x) => !!(x && x.k === 'video' && x.id && !x.google);
+  const drvForaLink = (x) => 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(x.id);
+  // relé de vídeo: quando o serviço tem um, o vídeo e o áudio tocam por ele (um ponto da rede perto de quem assiste)
+  const drvRele = new Map(); // bilhete da pasta -> endereço do relé
+  let releFora = 0;          // o relé falhou: até esta hora, tudo toca pelo serviço mesmo
+  const drvToca = (b, x) => {
+    const v = drvRele.get(b);
+    return v && Date.now() > releFora && (x.ver === 'video' || x.ver === 'audio') ? `${v}/ver/${b}/${encodeURIComponent(x.id)}` : drvUrl('ver', b, x);
+  };
 
   // endereço da página: #drives (os drives compartilhados), #drive (Meu Drive), #drive/Pasta/Subpasta, #drive@códigoDoDrive/Pasta
   const drvHash = (d, p) => '#drive' + (d ? '@' + d : '') + (p ? '/' + p.split('/').map(encodeURIComponent).join('/') : '');
@@ -956,7 +966,9 @@
     const k = d + '|' + p, antes = drvGuardado.get(k);
     // nada mudou: fica a mesma lista (a página não é redesenhada, e as miniaturas não piscam)
     if (antes && igual(antes.itens, itens)) itens = antes.itens;
-    drvGuardado.set(k, { em: Date.now(), itens, cortado: r.cortado === true, b: typeof r.b === 'string' && /^[a-f0-9]{48}$/.test(r.b) ? r.b : '' });
+    const b = typeof r.b === 'string' && /^[a-f0-9]{48}$/.test(r.b) ? r.b : '';
+    drvGuardado.set(k, { em: Date.now(), itens, cortado: r.cortado === true, b });
+    if (b && typeof r.v === 'string' && /^(https:\/\/[a-z0-9.-]+|http:\/\/localhost:\d+)$/i.test(r.v)) { if (drvRele.size > 400) drvRele.clear(); drvRele.set(b, r.v); } else if (b) drvRele.delete(b);
     itens.forEach((x) => { if (x.pasta && x.link) drvLinks.set(d + '|' + x.c, x.link); });
     if (!d && !p) {
       const drives = Array.isArray(r.drives) ? r.drives : [];
@@ -981,7 +993,7 @@
   async function drvIniciar() {
     if (view === 'drive') view = viewAntes;
     drv.pode = null; drv.raiz = []; drv.drives = []; drv.itens = null; drv.erro = ''; drv.idx = false; drv.b = ''; drv.parte = false; drv.fechado = false; drv.busca = false; drv.esp = null; drv.esp0 = 0; drv.vindo = false; drv.n++; drv.e++;
-    drvGuardado.clear(); drvLinks.clear(); drvIndo.clear(); psZerar();
+    drvGuardado.clear(); drvLinks.clear(); drvIndo.clear(); drvRele.clear(); psZerar();
     const cedo = drvCedo; drvCedo = null;
     if (!DRV_URL) return;
     const meu = drv.e;
@@ -1145,13 +1157,15 @@
       + '<span class="sp"></span>'
       + (drv.idx ? '' : `<div class="views drv-modo" role="group" aria-label="Como ver os arquivos">${modo('lista', ICO_LISTA, 'Lista')}${modo('grade', ICO_GRADE, 'Grade')}</div>`)
       + '<button class="pbtn" data-drv-novo>Atualizar</button>'
+      + (!drv.idx && drv.p && drv.b && !drv.erro ? `<button class="pbtn drv-zip" data-drv-zip title="Baixar os arquivos desta pasta num .zip (os vídeos ficam de fora)">${ICO_BAIXAR}Baixar pasta</button>` : '')
       + (link ? `<a class="lk drv-fora" href="${esc(link)}" target="_blank" rel="noopener" data-stop="1">Abrir no Google Drive ↗</a>` : '');
 
     const lista = $('drvList'), marca = [drv.idx ? drv.drives : drv.itens, drvModo, drv.erro, drv.b, drv.cortado, drv.idx, drv.d, drv.vindo];
     if (lista.childElementCount && marca.every((v, i) => v === drvPintado[i])) return;
     drvPintado = marca;
     const grade = drvModo === 'grade' && !drv.idx && !drv.erro && itens.length > 0;
-    const bx = (x, i) => (drvAbre(x, drv.b) ? `<button class="drv-bx" data-drv-bx="${i}" title="Baixar" aria-label="Baixar ${esc(x.n)}">${ICO_BAIXAR}</button>` : '');
+    const bx = (x, i) => (drvFora(x) ? `<a class="drv-bx fora" href="${esc(drvForaLink(x))}" target="_blank" rel="noopener" data-stop="1" title="Baixar pelo Google Drive" aria-label="Baixar ${esc(x.n)} pelo Google Drive">${ICO_BAIXAR}</a>`
+      : drvAbre(x, drv.b) ? `<button class="drv-bx" data-drv-bx="${i}" title="Baixar" aria-label="Baixar ${esc(x.n)}">${ICO_BAIXAR}</button>` : '');
     let h;
     if (drv.erro === 'nao_encontrado') h = '<p class="drv-msg">Esta pasta não existe mais ou mudou de nome.<br><button class="lk" data-drv-d="" data-drv-p="">Voltar ao Meu Drive</button></p>';
     else if (drv.erro) h = `<p class="drv-msg">${drv.erro === 'permissao' ? 'Você não tem permissão para ver esta pasta.' : 'Não foi possível abrir o Google Drive agora.'}<br><button class="lk" data-drv-novo>Tentar de novo</button></p>`;
@@ -1214,10 +1228,14 @@
     const pode = drvAbre(x, vr.b), noGoogle = /^https:\/\/drive\.google\.com\//.test(x.link || '');
     $('vrN').textContent = x.n;
     $('vrM').textContent = drvMeta(x) + (vr.lista.length > 1 ? ` · ${vr.i + 1} de ${vr.lista.length}` : '');
-    $('vrBx').hidden = !pode;
+    const fora = drvFora(x);
+    $('vrBx').hidden = !pode || fora;
+    $('vrBg').hidden = !fora; if (fora) $('vrBg').href = drvForaLink(x); else $('vrBg').removeAttribute('href');
     $('vrGd').hidden = !noGoogle; if (noGoogle) $('vrGd').href = x.link; else $('vrGd').removeAttribute('href');
     document.querySelectorAll('#dVer .vr-nav').forEach((b) => { const dir = +b.getAttribute('data-ver-passo'); b.hidden = vr.lista.length < 2; b.disabled = dir < 0 ? vr.i === 0 : vr.i === vr.lista.length - 1; });
     const previa = pode ? drvUrl('mini', vr.b, x, '?g=1') : '', inteiro = pode ? drvUrl('ver', vr.b, x) : '';
+    // vídeo e áudio: pelo relé quando há um; se ele falhar, o próprio player volta para o serviço (data-volta)
+    const toca = pode ? drvToca(vr.b, x) : '', volta = toca !== inteiro ? ` data-volta="${esc(inteiro)}"` : '';
     const pal = $('vrPal');
     pal.setAttribute('data-k', x.k);
     if (pode && x.ver === 'imagem') {
@@ -1225,10 +1243,11 @@
       pal.innerHTML = `<img class="vr-img" alt="${esc(x.n)}" src="${esc(previa)}"${x.nat && (x.tam || 0) <= 40e6 ? ` data-orig="${esc(inteiro)}"` : ''}>`;
       const im = pal.firstElementChild, orig = im.getAttribute('data-orig');
       if (orig) { const o = new Image(); o.onload = () => { if (im.isConnected && im.getAttribute('data-orig') === orig) { im.src = orig; im.classList.add('orig'); } }; o.src = orig; }
-    } else if (pode && x.ver === 'video') pal.innerHTML = `<video class="vr-vid" controls autoplay playsinline preload="metadata" poster="${esc(previa)}" src="${esc(inteiro)}"></video>`;
-    else if (pode && x.ver === 'audio') pal.innerHTML = `<div class="vr-nada"><span class="vr-ico">${ICO_DRV.audio}</span><audio class="vr-aud" controls autoplay src="${esc(inteiro)}"></audio></div>`;
+    } else if (pode && x.ver === 'video') pal.innerHTML = `<video class="vr-vid" controls autoplay playsinline preload="metadata" poster="${esc(previa)}" src="${esc(toca)}"${volta}></video>`;
+    else if (pode && x.ver === 'audio') pal.innerHTML = `<div class="vr-nada"><span class="vr-ico">${ICO_DRV.audio}</span><audio class="vr-aud" controls autoplay src="${esc(toca)}"${volta}></audio></div>`;
     else {
-      const msg = x.google ? 'Este é um documento do Google. Ele abre no Google Drive.' : pode ? 'Este tipo de arquivo não abre aqui dentro. Você pode baixar ou abrir no Google Drive.' : 'Este arquivo só abre no Google Drive.';
+      const msg = x.google ? 'Este é um documento do Google. Ele abre no Google Drive.' : fora ? 'Este vídeo não abre aqui dentro (formato de edição). Baixe pelo Google Drive para assistir.'
+        : pode ? 'Este tipo de arquivo não abre aqui dentro. Você pode baixar ou abrir no Google Drive.' : 'Este arquivo só abre no Google Drive.';
       pal.innerHTML = `<div class="vr-nada">${pode && MINI_GRADE[x.k] ? `<img class="vr-img peq" alt="" src="${esc(previa)}">` : `<span class="vr-ico">${ICO_DRV[x.k] || ICO_DRV.outro}</span>`}<p>${msg}</p></div>`;
     }
   }
@@ -1243,12 +1262,23 @@
     }
     if (!t.closest || !t.closest('#vrPal')) return;
     const k = $('vrPal').getAttribute('data-k');
+    // o relé de vídeo não respondeu: o player volta para o serviço, do ponto em que estava, e o relé descansa 10 minutos
+    const volta = t.getAttribute && t.getAttribute('data-volta');
+    if (volta && (t.classList.contains('vr-vid') || t.classList.contains('vr-aud'))) {
+      const onde = t.currentTime || 0;
+      releFora = Date.now() + 10 * 60000;
+      t.removeAttribute('data-volta');
+      if (onde > 0) t.addEventListener('loadedmetadata', () => { try { t.currentTime = onde; } catch { /* começa do início */ } }, { once: true });
+      t.src = volta; t.load();
+      const pr = t.play(); if (pr && pr.catch) pr.catch(() => {});
+      return;
+    }
     if (t.classList.contains('vr-img')) {
       const orig = t.getAttribute('data-orig');
       if (orig && t.getAttribute('src') !== orig) { t.src = orig; return; } // sem prévia: tenta o arquivo original
       if (t.classList.contains('peq')) { const s = document.createElement('span'); s.className = 'vr-ico'; s.innerHTML = ICO_DRV[k] || ICO_DRV.outro; t.replaceWith(s); return; }
       verAviso('Não foi possível mostrar esta imagem aqui. Você pode baixar ou abrir no Google Drive.', k);
-    } else if (t.classList.contains('vr-vid')) verAviso('Este vídeo não toca no navegador (formato de edição ou arquivo muito pesado). Baixe para assistir ou abra no Google Drive.', k);
+    } else if (t.classList.contains('vr-vid')) verAviso('Este vídeo não toca no navegador (formato de edição ou arquivo muito pesado). Baixe pelo Google Drive para assistir.', k);
     else if (t.classList.contains('vr-aud')) verAviso('Não foi possível tocar este áudio aqui. Você pode baixar ou abrir no Google Drive.', k);
   }, true);
 
@@ -1271,6 +1301,34 @@
     a.href = drvUrl('baixar', b, x); a.rel = 'noopener'; a.hidden = true; a.setAttribute('data-stop', '1');
     document.body.appendChild(a); a.click(); a.remove();
     toast(`Baixando “${x.n}”. Veja nos downloads do navegador.`, true);
+  }
+
+  // baixar a pasta aberta: o serviço conta os arquivos, a pessoa confirma e o .zip vai para os downloads do navegador.
+  // Os vídeos ficam de fora (vídeo se baixa pelo Google Drive).
+  let zipIndo = false;
+  async function drvZip(el) {
+    if (zipIndo || drv.idx || !drv.p || drv.pode !== true) return;
+    const d = drv.d, p = drv.p, nome = p.slice(p.lastIndexOf('/') + 1);
+    zipIndo = true; if (el) el.setAttribute('aria-busy', 'true');
+    const r = await drvChamar('/pasta', { d, p });
+    zipIndo = false; if (el && el.isConnected) el.removeAttribute('aria-busy');
+    const semVideo = r.videos ? ` ${plural(r.videos, 'vídeo fica', 'vídeos ficam')} de fora: vídeo se baixa pelo Google Drive.` : '';
+    if (!r.ok) {
+      toast(r.erro === 'vazia' ? (r.videos ? 'Nesta pasta só tem vídeo, e vídeo se baixa pelo Google Drive.' : 'Não há arquivo para baixar nesta pasta.')
+        : r.erro === 'grande' ? 'Esta pasta é grande demais para baixar por aqui. Abra no Google Drive.'
+          : r.erro === 'permissao' ? 'Você não tem permissão para baixar esta pasta.'
+            : r.erro === 'nao_encontrado' ? 'Esta pasta não existe mais ou mudou de nome. Atualize a lista.'
+              : 'Não foi possível preparar a pasta agora. Tente de novo.', true);
+      return;
+    }
+    if (typeof r.b !== 'string' || !/^[a-f0-9]{48}$/.test(r.b)) return;
+    ask(`Baixar a pasta “${nome}”?`, `${plural(r.arquivos, 'arquivo', 'arquivos')}, ${tamanho(r.bytes) || '0 KB'}, num único arquivo .zip.${semVideo}${r.docs ? ' Documentos do Google também ficam de fora.' : ''}${r.bytes > 200e6 ? ' É uma pasta pesada: o download pode demorar vários minutos.' : ''}`, async () => {
+      if (sujo || escrevendo) await flush(); // nada fica sem salvar antes de o navegador começar o download
+      const a = document.createElement('a');
+      a.href = `${DRV_URL}/zip/${r.b}`; a.rel = 'noopener'; a.hidden = true; a.setAttribute('data-stop', '1');
+      document.body.appendChild(a); a.click(); a.remove();
+      toast(`Baixando “${typeof r.nome === 'string' && r.nome ? r.nome : nome + '.zip'}”. Veja nos downloads do navegador.`, true);
+    }, 'Baixar');
   }
 
   /* =========================================================
@@ -2080,6 +2138,8 @@
     const vp = t.closest('[data-ver-passo]');
     if (vp) { verPasso(+vp.getAttribute('data-ver-passo')); return; }
     if (t.closest('#vrBx')) { const x = vr.lista[vr.i]; if (x) drvBaixar(x, vr.b); return; }
+    const dz = t.closest('[data-drv-zip]');
+    if (dz) { drvZip(dz); return; }
     // o que cada pessoa vê no Drive (janela do admin)
     const de = t.closest('[data-drv-de]');
     if (de) { abrirDrvPessoa(de.getAttribute('data-drv-de')); return; }

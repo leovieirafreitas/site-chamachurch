@@ -561,6 +561,12 @@ button.drv-it:hover,.drv-it.arq:hover{background:var(--soft)}
 .drv-bx:hover{background:var(--surface);color:var(--gtext);box-shadow:var(--shadow)}
 .drv-bx0{flex:none;width:38px;margin-right:10px}
 .drv-bx svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+a.drv-bx{text-decoration:none;position:relative}
+/* vídeo: o download sai daqui e vai para o Google Drive (a setinha avisa) */
+a.drv-bx.fora::after{content:'↗';position:absolute;top:2px;right:3px;font-size:10px;font-weight:700;line-height:1;color:var(--gtext)}
+.drv-zip{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.drv-zip svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.drv-zip[aria-busy=true]{opacity:.6;pointer-events:none}
 .drv-ic{position:relative;width:38px;height:38px;border-radius:10px;background:var(--soft);color:var(--muted);display:grid;place-items:center;flex:none;overflow:hidden}
 .drv-ic>svg,.drv-th>svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .drv-it.pasta .drv-ic{background:var(--gsoft);color:var(--gtext)}
