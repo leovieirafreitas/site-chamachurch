@@ -75,7 +75,8 @@ function ligarRclone() {
       ...(APP_ID ? { RCLONE_CONFIG_GDRIVE_CLIENT_ID: APP_ID, RCLONE_CONFIG_GDRIVE_CLIENT_SECRET: APP_SEGREDO } : {}),
     },
   });
-  filho.on('spawn', () => { vivo = true; setTimeout(() => { if (vivo) quedas = 0; }, 60000); });
+  const este = filho;
+  filho.on('spawn', () => esperarRclone(este));
   filho.on('error', (e) => { vivo = false; console.error('rclone não ligou:', e.message); });
   filho.on('exit', (cod) => {
     vivo = false; filho = null;
@@ -84,6 +85,18 @@ function ligarRclone() {
     console.error(`rclone parou (código ${cod}). Ligando de novo em ${espera / 1000}s.`);
     setTimeout(ligarRclone, espera);
   });
+}
+
+// o rclone leva um instante para começar a atender: só conta como ligado depois de responder
+async function esperarRclone(este) {
+  for (let i = 0; i < 150 && filho === este && !parando; i++) {
+    try {
+      await rc('rc/noop', {});
+      vivo = true;
+      setTimeout(() => { if (vivo && filho === este) quedas = 0; }, 60000);
+      return;
+    } catch { await new Promise((ok) => setTimeout(ok, 200)); }
+  }
 }
 
 async function rc(caminho, corpo) {
@@ -174,8 +187,12 @@ async function compartilhados() {
     const r = await rc('backend/command', { command: 'drives', fs: 'gdrive:' });
     drives = (Array.isArray(r.result) ? r.result : []).filter((d) => d && ID_OK.test(d.id || '') && typeof d.name === 'string')
       .map((d) => ({ id: d.id, n: d.name })).sort((a, b) => ordem.compare(a.n, b.n));
-  } catch (e) { console.error('drives compartilhados:', e.message); drives = []; }
-  drivesEm = Date.now();
+    drivesEm = Date.now();
+  } catch (e) {
+    // não deu para perguntar agora: fica com a última lista e tenta de novo em 15 segundos
+    console.error('drives compartilhados:', e.message);
+    drivesEm = Date.now() - 5 * 60000 + 15000;
+  }
   return drives;
 }
 
