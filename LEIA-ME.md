@@ -348,7 +348,9 @@ serviço rápido de novo, os dois empataram: o mesmo vídeo pronto em 4 a 5 segu
 uns 3 segundos, pelos dois lados. O que o relé garante é não depender desse caminho. **Baixar pasta**, medido
 nessa noite na página de produção: uma pasta de 63 fotos (298 MB) virou `.zip` em 17 segundos, com os 63
 arquivos conferidos um a um. Cada arquivo leva de 1 a 2 segundos só para começar a vir (a pergunta ao serviço e
-a resposta do Google); por isso vêm seis ao mesmo tempo.
+a resposta do Google); por isso vêm seis ao mesmo tempo. **Baixar vídeo**, na mesma noite: o vídeo de 470 MB começou a
+vir em menos de 1 segundo, a 38 MB por segundo (uns 12 segundos para o arquivo todo), e o pedido de continuar a
+partir de um ponto voltou só com o resto.
 
 Para desligar, basta tirar `RELE_URL` do `criativo-drive` e implantar. Para ligar de novo ou em outra conta:
 
