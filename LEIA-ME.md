@@ -314,8 +314,9 @@ fora). Há dois caminhos para o `.zip`:
   download é derrubado (um `.zip` pela metade não serve) e basta pedir de novo. No máximo 4 pastas sendo
   baixadas ao mesmo tempo.
 
-**Relé (para assistir e baixar rápido; ligado desde 08/12/2026).** O caminho entre o servidor e algumas operadoras é lento
-(medido em 08/12/2026: 0,4 MB por segundo até uma internet que recebe 44 MB por segundo da rede do Cloudflare).
+**Relé (para assistir e baixar rápido; ligado desde 08/12/2026).** O caminho entre o servidor e algumas operadoras
+fica lento em certos horários (medido na tarde de 08/12/2026: 0,4 MB por segundo até uma internet que recebe
+44 MB por segundo da rede do Cloudflare; na noite do mesmo dia estava rápido de novo).
 Para o arquivo não dar essa volta, existe um relé: um programa pequeno em `drive/rele/` que roda no **Cloudflare
 Workers, plano grátis**. Com ele ligado, passam por um ponto do Cloudflare perto da pessoa, direto do Google:
 
@@ -336,8 +337,14 @@ Hoje ele está em `https://criativo-video.chamachurch.workers.dev`, na conta do 
 `chamachurch.com.br` (Worker `criativo-video`; o nome `chamachurch` do endereço `workers.dev` vale para a conta
 inteira e se troca no painel do Cloudflare, em Workers). Medido em 08/12/2026 na página de produção, com um
 vídeo 4K de 470 MB: pelo relé ficou pronto para tocar em 7 segundos e carregou uns 30 MB por segundo; pelo
-serviço, depois de 20 segundos ainda não tocava (0,3 MB por segundo). Para desligar, basta tirar `RELE_URL` do
-`criativo-drive` e implantar. Para ligar de novo ou em outra conta:
+serviço, depois de 20 segundos ainda não tocava (0,3 MB por segundo). Na noite do mesmo dia, com o caminho do
+serviço rápido de novo, os dois empataram: o mesmo vídeo pronto em 4 a 5 segundos e uma foto de 20 MB aberta em
+uns 3 segundos, pelos dois lados. O que o relé garante é não depender desse caminho. **Baixar pasta**, medido
+nessa noite na página de produção: uma pasta de 63 fotos (298 MB) virou `.zip` em 17 segundos, com os 63
+arquivos conferidos um a um. Cada arquivo leva de 1 a 2 segundos só para começar a vir (a pergunta ao serviço e
+a resposta do Google); por isso vêm seis ao mesmo tempo.
+
+Para desligar, basta tirar `RELE_URL` do `criativo-drive` e implantar. Para ligar de novo ou em outra conta:
 
 1. Na pasta `drive/rele`, com a conta do Cloudflare (`npx wrangler login` uma vez): `npx wrangler deploy`
    (publica o relé e mostra o endereço, algo como `https://criativo-video.<conta>.workers.dev`). Conta que
