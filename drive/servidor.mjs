@@ -259,7 +259,7 @@ function item(x, pasta, porId) {
     const ver = tela ? (tela.startsWith('image/') ? 'imagem' : tela.startsWith('video/') ? 'video' : 'audio') : k === 'imagem' ? 'imagem' : '';
     if (ver && !google) fora.ver = ver;
     if (tela.startsWith('image/')) fora.nat = true;
-    if (porId && !porId.has(id)) porId.set(id, { nome: n, mime, google, tela, k });
+    if (porId && !porId.has(id)) porId.set(id, { nome: n, mime, google, tela, k, tam: fora.tam, mod: fora.mod });
   }
   return fora;
 }
@@ -868,8 +868,8 @@ async function zipar(req, res, b) {
   }
 }
 
-/* ---------- relé de vídeo ----------
-   O relé (Cloudflare Workers) pergunta aqui se pode entregar um vídeo. A pergunta vem com a chave do relé;
+/* ---------- relé ----------
+   O relé (Cloudflare Workers) pergunta aqui se pode entregar um arquivo (para ver ou para baixar). A pergunta vem com a chave do relé;
    este serviço confere o bilhete, a sessão e a permissão como em qualquer pedido e, se pode, devolve uma
    autorização do Google que vence sozinha (só de leitura). O relé guarda a resposta por 1 minuto. */
 const chaveIgual = (dada) => crypto.timingSafeEqual(crypto.createHash('sha256').update(String(dada)).digest(), crypto.createHash('sha256').update(RELE_CHAVE).digest());
@@ -892,8 +892,8 @@ async function rele(req, res) {
     if (!/^(video|audio|image)\//.test(c.tela)) return json(200, { ok: false, status: 415 });
     fora = { tipo: c.tela };
   } else {
-    // baixar: um arquivo da pasta do bilhete ou, para o "baixar pasta", um arquivo das pastas de dentro (o plano da pasta).
-    // Vídeo não se baixa por aqui (vai pelo Google Drive); documento do Google também não.
+    // baixar: um arquivo da pasta do bilhete (vídeo inclusive) ou, para o "baixar pasta", um arquivo das pastas de dentro
+    // (o plano da pasta, que não tem vídeo). Documento do Google não se baixa.
     let c = await conferir(b, id, 'baixar'), a = c.a;
     if (c.status === 404) {
       const base = await conferir(b, null, 'baixar');
@@ -904,8 +904,10 @@ async function rele(req, res) {
       if (!a) return json(200, { ok: false, status: 404 });
       c = base;
     } else if (c.status) return json(200, { ok: false, status: c.status });
-    if (a.k === 'video') return json(200, { ok: false, status: 415 });
     fora = { tipo: /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(a.mime) ? a.mime : 'application/octet-stream', anexo: anexo(a.nome) };
+    // a marca do arquivo (muda quando ele muda): com ela o navegador consegue continuar um download que caiu no meio,
+    // em vez de começar de novo. Faz diferença em vídeo de vários GB.
+    if (Number.isFinite(a.tam) && a.tam >= 0) fora.marca = crypto.createHash('sha256').update([id, a.tam, a.mod || '', a.hora ?? '', a.dia ?? ''].join('|')).digest('hex').slice(0, 24);
   }
   const recusada = typeof corpo.recusada === 'string' && !!acessoAtual.t && corpo.recusada === crypto.createHash('sha256').update(acessoAtual.t).digest('hex').slice(0, 16);
   let t;

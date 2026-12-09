@@ -211,19 +211,23 @@ vídeos, pautas), no estilo de um quadro do Trello. Não aparece no menu do site
   - *Cada arquivo tem três caminhos:* **ver aqui dentro** (clicar no arquivo abre a foto, o vídeo ou o áudio no
     próprio Criativo, com anterior e próximo), **baixar** (o botão da seta, na lista, na grade e no visualizador)
     e **Abrir no Google Drive ↗** (dentro do visualizador). Ninguém precisa entrar no Google para ver, nem para
-    baixar foto, PDF e arquivo de design.
+    baixar.
   - *Foto baixa rápido:* foto, PDF, áudio e arquivo de design descem pelo relé (o caminho rápido, explicado mais
     abaixo), e a foto original do visualizador também vem por ele. Se o relé falhar, tudo isso volta sozinho para
     o nosso servidor, mais devagar, sem ninguém precisar fazer nada.
-  - *Vídeo se assiste aqui e se baixa pelo Google Drive.* Em arquivo de vídeo, o botão de baixar (a seta com um
-    "↗") e o **Baixar pelo Google Drive ↗** do visualizador abrem o download direto do Google, que é bem mais
-    rápido do que passar pelo nosso servidor. Para isso a pessoa precisa estar com uma conta Google que tenha
-    acesso àquela pasta (conferido em 08/12/2026: arquivo que está no Google como "qualquer pessoa com o link"
-    baixa sem conta; os outros pedem a entrada no Google). Em vídeo com mais de 100 MB o Google mostra antes
-    uma página de aviso ("não foi possível verificar vírus") com o botão **Fazer o download mesmo assim**.
+  - *Vídeo se assiste e se baixa aqui.* O botão de baixar do vídeo (na lista, na grade e no visualizador) traz o
+    arquivo pelo relé, direto para os downloads do navegador, sem a pessoa precisar entrar no Google. Se o
+    download cair no meio, o navegador consegue retomar de onde parou, em vez de começar do zero (o relé
+    responde só com o que falta; testado do lado do relé). Vídeo só desce pelo relé: pelo
+    nosso servidor seria lento demais. Por isso, se o relé estiver fora do ar (ou desligado), o botão abre o
+    download do próprio Google Drive em outra aba, e a tela avisa. Nesse caso a pessoa precisa estar com uma
+    conta Google que tenha acesso àquela pasta (conferido em 08/12/2026: arquivo que está no Google como
+    "qualquer pessoa com o link" baixa sem conta; os outros pedem a entrada no Google), e em vídeo com mais de
+    100 MB o Google mostra antes uma página de aviso ("não foi possível verificar vírus") com o botão **Fazer o
+    download mesmo assim**.
   - *Baixar pasta:* dentro de uma pasta, o botão **Baixar pasta** junta os arquivos dela e das pastas de dentro
     num único `.zip`. Antes de começar, a tela mostra quantos arquivos são e quanto pesam. Os vídeos ficam de
-    fora (vídeo se baixa pelo Google Drive), e documentos do Google também. Vale para pastas de até 2.000
+    fora (vídeo se baixa um por um, no botão de baixar de cada um), e documentos do Google também. Vale para pastas de até 2.000
     arquivos e 3,5 GB; acima disso, a tela manda abrir no Google Drive. Com o relé ligado, o próprio navegador
     busca os arquivos pelo caminho rápido, seis de cada vez, e monta o `.zip`: um cartão no canto da tela
     mostra o andamento ("12 de 138 arquivos · 40 MB de 443 MB") e tem o botão **Cancelar**; quando termina, o
@@ -232,7 +236,7 @@ vídeos, pautas), no estilo de um quadro do Trello. Não aparece no menu do site
     relé falhar, o `.zip` vem pelo nosso servidor, mais devagar, e pasta com mais de 200 MB vem com o aviso de
     que pode demorar.
   - *O que não abre aqui:* documentos do Google (Docs, Planilhas, Apresentações) só abrem no Google Drive; vídeo
-    em formato de edição (ProRes, MXF, MKV) o navegador não toca, e a tela manda baixar pelo Google Drive; foto
+    em formato de edição (ProRes, MXF, MKV) o navegador não toca, e a tela manda baixar para assistir; foto
     HEIC ou RAW aparece na prévia do Google, e o original vem baixando.
   - *Cada pessoa vê as pastas que o admin escolher*, em **Meu time** → botão "Drive" da pessoa: **Tudo**, **Só o
     que eu escolher** (marca os drives compartilhados e as pastas do Meu Drive) ou **Nada**. A pessoa vê cada
@@ -295,8 +299,8 @@ a página pede a miniatura, o arquivo para ver e o arquivo para baixar. A sessã
 Google nunca vão no endereço. O arquivo vem do Google e passa direto pelo serviço até o navegador: **nada é
 gravado no disco do servidor**, nem miniatura, nem vídeo. Ele usa a internet do servidor enquanto alguém assiste
 ou baixa; o disco, não. Vídeo muito pesado (4K bruto) demora para começar: nesses casos, baixar é o caminho.
-"Abrir no Google Drive" e o download de vídeo (que vai para `drive.google.com/uc?export=download&id=…`)
-dependem do acesso que a pessoa tem no próprio Google.
+"Abrir no Google Drive" e o download de vídeo quando não há relé (que vai para
+`drive.google.com/uc?export=download&id=…`) dependem do acesso que a pessoa tem no próprio Google.
 
 **Baixar pasta.** A página pede a conta em `/pasta` (quantos arquivos, quanto pesa, quantos vídeos ficaram de
 fora). Há dois caminhos para o `.zip`:
@@ -321,15 +325,17 @@ Para o arquivo não dar essa volta, existe um relé: um programa pequeno em `dri
 Workers, plano grátis**. Com ele ligado, passam por um ponto do Cloudflare perto da pessoa, direto do Google:
 
 - o vídeo e o áudio que tocam no visualizador, e a foto original (`<relé>/ver/…`);
-- o download de foto, PDF, áudio e arquivo de design, e cada arquivo do **Baixar pasta** (`<relé>/baixar/…`).
-  Vídeo não desce por aqui (o relé recusa): o download de vídeo continua indo para o Google Drive.
+- o download de foto, vídeo, PDF, áudio e arquivo de design, e cada arquivo do **Baixar pasta**
+  (`<relé>/baixar/…`). O arquivo vai com uma marca (`ETag`, feita do código, do tamanho e da data dele): se o
+  download cair no meio, o navegador manda a marca de volta e pede só o que falta; se o arquivo mudou nesse meio
+  tempo, vem inteiro de novo.
 
 O relé não decide nada sozinho: a cada arquivo ele pergunta ao serviço do Drive (`/rele`, com uma chave) se
 aquele bilhete pode ver ou baixar aquele arquivo, e o serviço confere a sessão e a permissão como sempre; a
 resposta vale 1 minuto. Arquivo de dentro de uma subpasta só é liberado depois que a pessoa pediu o **Baixar
 pasta** daquela pasta. Só as páginas do site conseguem ler a resposta (variável `ORIGENS` no `wrangler.toml`,
 com os endereços do site). Se o relé falhar, o player, a foto e o download voltam sozinhos para o serviço e o
-relé descansa 10 minutos. Arquivo que o navegador não sabe tocar (vídeo em formato de edição, por exemplo) não
+relé descansa 10 minutos (o download de vídeo é a exceção: sem o relé, ele abre no Google Drive). Arquivo que o navegador não sabe tocar (vídeo em formato de edição, por exemplo) não
 conta como falha: antes de culpar o relé, a página pede a ele só o começo do arquivo; se vier, o aviso de "não
 toca no navegador" aparece na hora e o relé continua valendo.
 
@@ -353,7 +359,8 @@ Para desligar, basta tirar `RELE_URL` do `criativo-drive` e implantar. Para liga
    `criativo-drive` do Easypanel, a variável `RELE_CHAVE` com o mesmo valor.
 3. No `criativo-drive`, a variável `RELE_URL` com o endereço do relé, e **Implantar**.
 
-Sem `RELE_URL` e `RELE_CHAVE`, tudo toca pelo serviço, como antes. Depois de mexer no `worker.js`, é só
+Sem `RELE_URL` e `RELE_CHAVE`, tudo toca pelo serviço, como antes, e o download de vídeo vai para o Google
+Drive. Depois de mexer no `worker.js`, é só
 rodar `npx wrangler deploy` de novo (a chave continua guardada no Cloudflare). A regra do Cloudflare que proíbe vídeo no
 plano comum fala do serviço de CDN deles; o Workers é outro produto, sem essa proibição escrita, mas também sem
 um "pode" explícito para vídeo guardado fora do Cloudflare. Limite do plano grátis: 100 mil pedidos por dia

@@ -4,8 +4,10 @@
 // pessoa, direto do Google, sem dar a volta pelo servidor do Criativo (que tem um caminho lento até algumas
 // operadoras). Dois endereços:
 //   /ver/<bilhete>/<arquivo>     assistir vídeo, ouvir áudio e ver a foto original dentro do Criativo
-//   /baixar/<bilhete>/<arquivo>  baixar um arquivo (vídeo não: vídeo se baixa pelo Google Drive). É também por
-//                                aqui que a página busca os arquivos do "baixar pasta" e monta o .zip no navegador.
+//   /baixar/<bilhete>/<arquivo>  baixar um arquivo (foto, vídeo, PDF, áudio, design). É também por aqui que a
+//                                página busca os arquivos do "baixar pasta" e monta o .zip no navegador.
+//                                Download que cai no meio continua de onde parou (o arquivo vai com uma marca,
+//                                "ETag", e o navegador pede só o que falta).
 //
 // Como funciona:
 //   1. A página pede o arquivo aqui, com o mesmo bilhete que usaria no serviço do Drive.
@@ -28,7 +30,8 @@ const TIPO = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/;
 // o nome do arquivo no download, do jeito que o serviço monta (sem quebra de linha nem nada fora do esperado)
 const ANEXO = /^attachment; filename="[\x20\x21\x23-\x5b\x5d-\x7e]{1,255}"; filename\*=UTF-8''[A-Za-z0-9%._~!$&+^`|-]{1,2500}$/;
 const SEGURO = { 'x-content-type-options': 'nosniff', 'cross-origin-resource-policy': 'cross-origin', 'referrer-policy': 'no-referrer' };
-const guardados = new Map(); // "tipo|bilhete|arquivo" -> { ate, t: autorização do Google, tipo, anexo }
+const MARCA = /^[a-f0-9]{16,64}$/;
+const guardados = new Map(); // "tipo|bilhete|arquivo" -> { ate, t: autorização do Google, tipo, anexo, marca }
 
 // a página do Criativo (e só ela) pode ler a resposta daqui
 function leitura(req, env) {
@@ -63,7 +66,7 @@ async function perguntar(env, pedido, b, id, recusada) {
   if (typeof j.t !== 'string' || !j.t || typeof j.tipo !== 'string' || !TIPO.test(j.tipo)) return { status: 502 };
   if (pedido === 'ver' && !/^(video|audio|image)\//.test(j.tipo)) return { status: 502 };
   const agora = Date.now(), vence = Number(j.ate) > agora ? Number(j.ate) : agora + 60000;
-  return { t: j.t, tipo: j.tipo, anexo: typeof j.anexo === 'string' && ANEXO.test(j.anexo) ? j.anexo : 'attachment', ate: Math.min(agora + 60000, vence - 30000) };
+  return { t: j.t, tipo: j.tipo, anexo: typeof j.anexo === 'string' && ANEXO.test(j.anexo) ? j.anexo : 'attachment', marca: pedido === 'baixar' && typeof j.marca === 'string' && MARCA.test(j.marca) ? `"${j.marca}"` : '', ate: Math.min(agora + 60000, vence - 30000) };
 }
 
 export default {
@@ -90,9 +93,10 @@ export default {
       }
       if (req.method === 'HEAD') return texto(200, ler);
       const cab = { authorization: 'Bearer ' + g.t, 'accept-encoding': 'identity' };
-      // o vídeo pede um pedaço de cada vez ("Range"): o pedido segue igual para o Google
-      const faixa = req.headers.get('range');
-      if (faixa && FAIXA.test(faixa)) cab.range = faixa;
+      // o vídeo pede um pedaço de cada vez ("Range"): o pedido segue igual para o Google. Download retomado vem com
+      // a marca do arquivo ("If-Range"): se o arquivo mudou desde então, vai o arquivo inteiro de novo.
+      const faixa = req.headers.get('range'), seFor = req.headers.get('if-range');
+      if (faixa && FAIXA.test(faixa) && (!seFor || (g.marca && seFor === g.marca))) cab.range = faixa;
       let up;
       try { up = await fetch(`${api}/drive/v3/files/${id}?alt=media&supportsAllDrives=true`, { headers: cab }); } catch { return texto(502, ler); }
       if (up.status === 401 && i === 0) {
@@ -112,7 +116,7 @@ export default {
       }
       const h = new Headers(pedido === 'ver'
         ? { 'content-type': g.tipo, 'content-disposition': 'inline', 'accept-ranges': 'bytes', 'cache-control': 'private, max-age=3600', 'content-security-policy': "default-src 'none'; sandbox", ...SEGURO, ...ler }
-        : { 'content-type': g.tipo, 'content-disposition': g.anexo, 'accept-ranges': 'bytes', 'cache-control': 'private, no-store', ...SEGURO, ...ler });
+        : { 'content-type': g.tipo, 'content-disposition': g.anexo, 'accept-ranges': 'bytes', 'cache-control': 'private, no-store', ...(g.marca ? { etag: g.marca } : {}), ...SEGURO, ...ler });
       for (const k of ['content-length', 'content-range']) { const v = up.headers.get(k); if (v) h.set(k, v); }
       return new Response(up.body, { status: up.status, headers: h });
     }

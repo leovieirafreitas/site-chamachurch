@@ -949,6 +949,9 @@
     return 'caiu';
   };
   const drvPeloRele = (tipo, b, x) => { const v = drvRele.get(b); return v && Date.now() > releFora ? `${v}/${tipo}/${b}/${encodeURIComponent(x.id)}` : ''; };
+  // vídeo baixa por aqui quando a pasta tem relé (o caminho rápido); sem relé, o download dele é pelo Google Drive
+  // (pelo serviço seria lento demais)
+  const drvVideoFora = (x, b) => drvFora(x) && !(drvAbre(x, b) && drvRele.get(b));
   const drvToca = (b, x) => ((x.ver === 'video' || x.ver === 'audio') && drvPeloRele('ver', b, x)) || drvUrl('ver', b, x);
 
   // endereço da página: #drives (os drives compartilhados), #drive (Meu Drive), #drive/Pasta/Subpasta, #drive@códigoDoDrive/Pasta
@@ -1179,7 +1182,7 @@
     if (lista.childElementCount && marca.every((v, i) => v === drvPintado[i])) return;
     drvPintado = marca;
     const grade = drvModo === 'grade' && !drv.idx && !drv.erro && itens.length > 0;
-    const bx = (x, i) => (drvFora(x) ? `<a class="drv-bx fora" href="${esc(drvForaLink(x))}" target="_blank" rel="noopener" data-stop="1" title="Baixar pelo Google Drive" aria-label="Baixar ${esc(x.n)} pelo Google Drive">${ICO_BAIXAR}</a>`
+    const bx = (x, i) => (drvVideoFora(x, drv.b) ? `<a class="drv-bx fora" href="${esc(drvForaLink(x))}" target="_blank" rel="noopener" data-stop="1" title="Baixar pelo Google Drive" aria-label="Baixar ${esc(x.n)} pelo Google Drive">${ICO_BAIXAR}</a>`
       : drvAbre(x, drv.b) ? `<button class="drv-bx" data-drv-bx="${i}" title="Baixar" aria-label="Baixar ${esc(x.n)}">${ICO_BAIXAR}</button>` : '');
     let h;
     if (drv.erro === 'nao_encontrado') h = '<p class="drv-msg">Esta pasta não existe mais ou mudou de nome.<br><button class="lk" data-drv-d="" data-drv-p="">Voltar ao Meu Drive</button></p>';
@@ -1243,7 +1246,7 @@
     const pode = drvAbre(x, vr.b), noGoogle = /^https:\/\/drive\.google\.com\//.test(x.link || '');
     $('vrN').textContent = x.n;
     $('vrM').textContent = drvMeta(x) + (vr.lista.length > 1 ? ` · ${vr.i + 1} de ${vr.lista.length}` : '');
-    const fora = drvFora(x);
+    const fora = drvVideoFora(x, vr.b);
     $('vrBx').hidden = !pode || fora;
     $('vrBg').hidden = !fora; if (fora) $('vrBg').href = drvForaLink(x); else $('vrBg').removeAttribute('href');
     $('vrGd').hidden = !noGoogle; if (noGoogle) $('vrGd').href = x.link; else $('vrGd').removeAttribute('href');
@@ -1267,7 +1270,7 @@
     } else if (pode && x.ver === 'video') pal.innerHTML = `<video class="vr-vid" controls autoplay playsinline preload="metadata" poster="${esc(previa)}" src="${esc(toca)}"${volta}></video>`;
     else if (pode && x.ver === 'audio') pal.innerHTML = `<div class="vr-nada"><span class="vr-ico">${ICO_DRV.audio}</span><audio class="vr-aud" controls autoplay src="${esc(toca)}"${volta}></audio></div>`;
     else {
-      const msg = x.google ? 'Este é um documento do Google. Ele abre no Google Drive.' : fora ? 'Este vídeo não abre aqui dentro (formato de edição). Baixe pelo Google Drive para assistir.'
+      const msg = x.google ? 'Este é um documento do Google. Ele abre no Google Drive.' : drvFora(x) ? `Este vídeo não abre aqui dentro (formato de edição). ${fora ? 'Baixe pelo Google Drive' : 'Baixe'} para assistir.`
         : pode ? 'Este tipo de arquivo não abre aqui dentro. Você pode baixar ou abrir no Google Drive.' : 'Este arquivo só abre no Google Drive.';
       pal.innerHTML = `<div class="vr-nada">${pode && MINI_GRADE[x.k] ? `<img class="vr-img peq" alt="" src="${esc(previa)}">` : `<span class="vr-ico">${ICO_DRV[x.k] || ICO_DRV.outro}</span>`}<p>${msg}</p></div>`;
     }
@@ -1283,7 +1286,8 @@
     }
     if (!t.closest || !t.closest('#vrPal')) return;
     const k = $('vrPal').getAttribute('data-k');
-    const semTocar = () => verAviso(t.classList.contains('vr-vid') ? 'Este vídeo não toca no navegador (formato de edição ou arquivo muito pesado). Baixe pelo Google Drive para assistir.' : 'Não foi possível tocar este áudio aqui. Você pode baixar ou abrir no Google Drive.', k);
+    const xv = vr.lista[vr.i];
+    const semTocar = () => verAviso(t.classList.contains('vr-vid') ? `Este vídeo não toca no navegador (formato de edição ou arquivo muito pesado). ${!xv || drvVideoFora(xv, vr.b) ? 'Baixe pelo Google Drive' : 'Baixe'} para assistir.` : 'Não foi possível tocar este áudio aqui. Você pode baixar ou abrir no Google Drive.', k);
     // não tocou pelo relé. Se o relé entregou o arquivo, é o navegador que não toca este formato: o aviso sai na hora
     // e o relé continua valendo. Se o relé não respondeu, o player volta para o serviço, do ponto em que estava, e o
     // relé descansa 10 minutos.
@@ -1309,20 +1313,28 @@
   }, true);
 
   // baixar: o arquivo vem do Google e vai direto para os downloads do navegador. Passa pelo relé quando há um e ele
-  // responde (bem mais rápido); senão, pelo serviço. Vídeo não entra aqui: o botão dele leva para o Google Drive.
+  // responde (bem mais rápido); senão, pelo serviço. Vídeo só desce pelo relé: se ele não responder, o download do
+  // vídeo abre no Google Drive (pelo serviço seria lento demais).
+  const drvNoGoogle = (x) => {
+    const a = document.createElement('a');
+    a.href = drvForaLink(x); a.target = '_blank'; a.rel = 'noopener'; a.hidden = true; a.setAttribute('data-stop', '1');
+    document.body.appendChild(a); a.click(); a.remove();
+  };
   async function drvBaixar(x, b) {
     if (!drvAbre(x, b)) return;
     const confere = async (url) => {
       const c = new AbortController(), h = setTimeout(() => c.abort(), 8000);
       try { return (await fetch(url, { method: 'HEAD', signal: c.signal })).status; } catch { return 0; } finally { clearTimeout(h); }
     };
+    const video = drvFora(x);
     const onde = async (bil) => {
-      const rapido = drvFora(x) ? '' : drvPeloRele('baixar', bil, x);
+      const rapido = drvPeloRele('baixar', bil, x);
       if (rapido) {
         const st = await confere(rapido);
-        if ([200, 401, 403, 404, 415].includes(st)) return { url: rapido, st };
-        releCaiu(); // o relé não respondeu direito: este e os próximos vão pelo serviço
+        if ([200, 401, 403, 404].includes(st) || (st === 415 && !video)) return { url: rapido, st };
+        if (st !== 415) releCaiu(); // o relé não respondeu direito: este e os próximos vão pelo serviço
       }
+      if (video) return { google: true, st: 200, espera: !!rapido };
       const url = drvUrl('baixar', bil, x);
       return { url, st: await confere(url) };
     };
@@ -1337,6 +1349,13 @@
     }
     const st = o.st;
     if (st !== 200) { toast(st === 404 ? 'Este arquivo não está mais nesta pasta. Atualize a lista.' : st === 0 ? 'Sem conexão para baixar agora.' : 'Não foi possível baixar agora. Tente de novo.', true); return; }
+    if (o.google) {
+      // vídeo sem o relé: abre o download do Google Drive em outra aba. Se a espera pelo relé foi longa, o navegador
+      // pode barrar a aba nova; no próximo clique ela abre na hora (o relé já está descansando).
+      drvNoGoogle(x);
+      toast(o.espera ? 'O caminho rápido não respondeu. O download abre pelo Google Drive; se a aba não abrir, clique em baixar de novo.' : 'O caminho rápido está fora do ar. O download abre pelo Google Drive.', true);
+      return;
+    }
     if (sujo || escrevendo) await flush(); // nada fica sem salvar antes de o navegador começar o download
     const a = document.createElement('a');
     a.href = o.url; a.rel = 'noopener'; a.hidden = true; a.setAttribute('data-stop', '1');
@@ -1345,7 +1364,7 @@
   }
 
   // baixar a pasta aberta: o serviço conta os arquivos, a pessoa confirma e o .zip vai para os downloads do navegador.
-  // Os vídeos ficam de fora (vídeo se baixa pelo Google Drive).
+  // Os vídeos ficam de fora (vídeo se baixa um por um, no botão de baixar de cada um; sem relé, pelo Google Drive).
   // Com o relé, o próprio navegador busca os arquivos por ele (6 de cada vez) e monta o .zip: é o caminho rápido.
   // Sem o relé (ou se ele falhar, ou se a pasta for pesada demais para o aparelho), o serviço monta o .zip, mais devagar.
   let zipIndo = false;
@@ -1459,9 +1478,10 @@
     zipIndo = true; if (el) el.setAttribute('aria-busy', 'true');
     const r = await drvChamar('/pasta', { d, p });
     zipIndo = false; if (el && el.isConnected) el.removeAttribute('aria-busy');
-    const semVideo = r.videos ? ` ${plural(r.videos, 'vídeo fica', 'vídeos ficam')} de fora: vídeo se baixa pelo Google Drive.` : '';
+    const umPorUm = drvRele.get(drv.b) ? 'vídeo se baixa um por um, no botão de baixar de cada um' : 'vídeo se baixa pelo Google Drive';
+    const semVideo = r.videos ? ` ${plural(r.videos, 'vídeo fica', 'vídeos ficam')} de fora: ${umPorUm}.` : '';
     if (!r.ok) {
-      toast(r.erro === 'vazia' ? (r.videos ? 'Nesta pasta só tem vídeo, e vídeo se baixa pelo Google Drive.' : 'Não há arquivo para baixar nesta pasta.')
+      toast(r.erro === 'vazia' ? (r.videos ? `Nesta pasta só tem vídeo, e ${umPorUm}.` : 'Não há arquivo para baixar nesta pasta.')
         : r.erro === 'grande' ? 'Esta pasta é grande demais para baixar por aqui. Abra no Google Drive.'
           : r.erro === 'permissao' ? 'Você não tem permissão para baixar esta pasta.'
             : r.erro === 'nao_encontrado' ? 'Esta pasta não existe mais ou mudou de nome. Atualize a lista.'
