@@ -182,6 +182,11 @@ vídeos, pautas), no estilo de um quadro do Trello. Não aparece no menu do site
 - **Vistas:** Quadro (colunas por andamento, arrastar muda o andamento), Campanhas (uma coluna por campanha,
   arrastar muda a campanha), Lista e Calendário (no ano mostra os 12 meses, no mês uma coluna por semana, na
   semana os 7 dias, e arrastar muda a data).
+- **Largura da tela:** o painel ocupa a largura toda da janela, sem faixa vazia à direita em tela grande ou com
+  o zoom do navegador reduzido (antes parava em 1500 px). As colunas do Quadro, de Campanhas e do Calendário
+  têm 280 px e crescem por igual até 440 px quando sobra espaço; quando não cabem, ficam com 280 px e o quadro
+  rola de lado (`.main` e `.col` em `criativo.css`). A página Meu time continua com 900 px, por ser um
+  formulário.
 - **Meu time:** um item só na lateral, que abre uma página no lugar dos materiais (o menu lateral continua o
   mesmo). Nela ficam as pessoas, os convites e, para o admin, o que cada pessoa vê no Google Drive. O admin
   convida, troca o papel e remove. "Materiais", ao lado de cada pessoa, leva ao quadro só com os materiais dela.
