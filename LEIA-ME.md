@@ -296,22 +296,31 @@ navegador, um depois do outro, sem compressão e **sem gravar nada no servidor**
 então o navegador mostra o andamento; se um arquivo mudar no meio do caminho, o download é derrubado (um `.zip`
 pela metade não serve) e basta pedir de novo. No máximo 4 pastas sendo baixadas ao mesmo tempo.
 
-**Relé de vídeo (opcional, para assistir rápido).** O caminho entre o servidor e algumas operadoras é lento
+**Relé de vídeo (para assistir rápido; ligado desde 08/12/2026).** O caminho entre o servidor e algumas operadoras é lento
 (medido em 08/12/2026: 0,4 MB por segundo até uma internet que recebe 44 MB por segundo da rede do Cloudflare).
 Para o vídeo não dar essa volta, existe um relé: um programa pequeno em `drive/rele/` que roda no **Cloudflare
 Workers, plano grátis**. Com ele ligado, o vídeo e o áudio tocam por um ponto do Cloudflare perto de quem
 assiste, direto do Google. O relé não decide nada sozinho: a cada vídeo ele pergunta ao serviço do Drive
 (`/rele`, com uma chave) se aquele bilhete pode ver aquele arquivo, e o serviço confere a sessão e a permissão
 como sempre; a resposta vale 1 minuto. Se o relé falhar, o player volta sozinho para o serviço e o relé
-descansa 10 minutos. Para ligar:
+descansa 10 minutos.
 
-1. Na pasta `drive/rele`, com a conta do Cloudflare: `npx wrangler deploy` (publica o relé e mostra o endereço,
-   algo como `https://criativo-video.<conta>.workers.dev`).
+Hoje ele está em `https://criativo-video.chamachurch.workers.dev`, na conta do Cloudflare que cuida do
+`chamachurch.com.br` (Worker `criativo-video`; o nome `chamachurch` do endereço `workers.dev` vale para a conta
+inteira e se troca no painel do Cloudflare, em Workers). Medido em 08/12/2026 na página de produção, com um
+vídeo 4K de 470 MB: pelo relé ficou pronto para tocar em 7 segundos e carregou uns 30 MB por segundo; pelo
+serviço, depois de 20 segundos ainda não tocava (0,3 MB por segundo). Para desligar, basta tirar `RELE_URL` do
+`criativo-drive` e implantar. Para ligar de novo ou em outra conta:
+
+1. Na pasta `drive/rele`, com a conta do Cloudflare (`npx wrangler login` uma vez): `npx wrangler deploy`
+   (publica o relé e mostra o endereço, algo como `https://criativo-video.<conta>.workers.dev`). Conta que
+   nunca usou Workers precisa escolher antes o nome `<conta>` do endereço `workers.dev`.
 2. Sortear uma chave longa e gravá-la nos dois lados: no relé, `npx wrangler secret put RELE_CHAVE`; no serviço
    `criativo-drive` do Easypanel, a variável `RELE_CHAVE` com o mesmo valor.
 3. No `criativo-drive`, a variável `RELE_URL` com o endereço do relé, e **Implantar**.
 
-Sem `RELE_URL` e `RELE_CHAVE`, tudo toca pelo serviço, como antes. A regra do Cloudflare que proíbe vídeo no
+Sem `RELE_URL` e `RELE_CHAVE`, tudo toca pelo serviço, como antes. Depois de mexer no `worker.js`, é só
+rodar `npx wrangler deploy` de novo (a chave continua guardada no Cloudflare). A regra do Cloudflare que proíbe vídeo no
 plano comum fala do serviço de CDN deles; o Workers é outro produto, sem essa proibição escrita, mas também sem
 um "pode" explícito para vídeo guardado fora do Cloudflare. Limite do plano grátis: 100 mil pedidos por dia.
 
