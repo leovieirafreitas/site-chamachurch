@@ -45,6 +45,9 @@ import { spawn } from 'node:child_process';
 import { Readable, pipeline } from 'node:stream';
 import zlib from 'node:zlib';
 
+// a hora em que este serviço ligou (aparece em /saude): depois de implantar, é por ela que se confere se o novo já entrou no ar
+const DESDE = new Date().toISOString();
+
 const env = process.env;
 const PORTA = Number(env.PORT) || 8080;
 const SUPABASE_URL = (env.SUPABASE_URL || '').replace(/\/+$/, '');
@@ -948,7 +951,7 @@ const srv = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x'), caminho = url.pathname.replace(/\/+$/, '') || '/';
     if (req.method === 'OPTIONS') return responder(req, res, 204);
     if (req.method === 'GET' && (caminho === '/' || caminho === '/saude')) {
-      return responder(req, res, 200, { ok: true, servico: 'criativo-drive', rclone: vivo, configurado: !faltando.length, quem: QUEM, padrao: PADRAO, midia: MIDIA, app: APP_ID ? 'proprio' : 'rclone', rele: !!RELE });
+      return responder(req, res, 200, { ok: true, servico: 'criativo-drive', rclone: vivo, configurado: !faltando.length, quem: QUEM, padrao: PADRAO, midia: MIDIA, app: APP_ID ? 'proprio' : 'rclone', rele: !!RELE, desde: DESDE });
     }
     // miniatura, ver e baixar: /mini/<bilhete>/<arquivo>, /ver/... e /baixar/...
     const mm = (req.method === 'GET' || req.method === 'HEAD') && /^\/(mini|ver|baixar)\/([a-f0-9]{48})\/([A-Za-z0-9_-]{5,200})$/.exec(caminho);
