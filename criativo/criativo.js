@@ -448,7 +448,7 @@
 
   setInterval(() => { if (carregado && !document.hidden) puxar(false); }, 15000);
   document.addEventListener('visibilitychange', () => { if (carregado && !document.hidden) puxar(false); });
-  window.addEventListener('beforeunload', (e) => { if (sujo || escrevendo) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', (e) => { if (sujo || escrevendo || zipAtivo) { e.preventDefault(); e.returnValue = ''; } });
 
   /* =========================================================
      Período: ano, mês, semana
@@ -928,13 +928,28 @@
   // vídeo não se baixa por aqui: o botão leva direto para o download do Google Drive (de lá vem mais rápido)
   const drvFora = (x) => !!(x && x.k === 'video' && x.id && !x.google);
   const drvForaLink = (x) => 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(x.id);
-  // relé de vídeo: quando o serviço tem um, o vídeo e o áudio tocam por ele (um ponto da rede perto de quem assiste)
+  // relé: quando o serviço tem um, os arquivos chegam por ele (um ponto da rede perto da pessoa, direto do Google),
+  // bem mais rápido do que dando a volta pelo serviço. Vale para assistir, ver a foto original e baixar.
   const drvRele = new Map(); // bilhete da pasta -> endereço do relé
-  let releFora = 0;          // o relé falhou: até esta hora, tudo toca pelo serviço mesmo
-  const drvToca = (b, x) => {
-    const v = drvRele.get(b);
-    return v && Date.now() > releFora && (x.ver === 'video' || x.ver === 'audio') ? `${v}/ver/${b}/${encodeURIComponent(x.id)}` : drvUrl('ver', b, x);
+  let releFora = 0;          // o relé falhou: até esta hora, tudo vem pelo serviço mesmo
+  let zipAtivo = null;       // a pasta que o navegador está baixando agora (ver "baixar a pasta", mais abaixo)
+  const RELE_OK = /^(https:\/\/[a-z0-9.-]+|http:\/\/localhost:\d+)$/i;
+  const releCaiu = () => { releFora = Date.now() + 10 * 60000; };
+  // quando algo não abre pelo relé, a culpa pode ser do arquivo (formato que o navegador não abre), não do relé.
+  // Para saber, a página pede ao relé só o primeiro pedacinho do arquivo: se vier, o caminho todo está de pé.
+  // Devolve 'vivo' (o relé entregou), 'recusou' (ele respondeu, mas não liberou) ou 'caiu' (e aí ele descansa).
+  const releComo = async (url) => {
+    const c = new AbortController(), h = setTimeout(() => c.abort(), 8000);
+    let st = 0;
+    try { st = (await fetch(url, { headers: { range: 'bytes=0-0' }, signal: c.signal, cache: 'no-store' })).status; } catch { /* sem resposta */ }
+    clearTimeout(h); c.abort();
+    if ([200, 206, 416].includes(st)) return 'vivo';
+    if ([401, 403, 404, 415].includes(st)) return 'recusou';
+    releCaiu();
+    return 'caiu';
   };
+  const drvPeloRele = (tipo, b, x) => { const v = drvRele.get(b); return v && Date.now() > releFora ? `${v}/${tipo}/${b}/${encodeURIComponent(x.id)}` : ''; };
+  const drvToca = (b, x) => ((x.ver === 'video' || x.ver === 'audio') && drvPeloRele('ver', b, x)) || drvUrl('ver', b, x);
 
   // endereço da página: #drives (os drives compartilhados), #drive (Meu Drive), #drive/Pasta/Subpasta, #drive@códigoDoDrive/Pasta
   const drvHash = (d, p) => '#drive' + (d ? '@' + d : '') + (p ? '/' + p.split('/').map(encodeURIComponent).join('/') : '');
@@ -968,7 +983,7 @@
     if (antes && igual(antes.itens, itens)) itens = antes.itens;
     const b = typeof r.b === 'string' && /^[a-f0-9]{48}$/.test(r.b) ? r.b : '';
     drvGuardado.set(k, { em: Date.now(), itens, cortado: r.cortado === true, b });
-    if (b && typeof r.v === 'string' && /^(https:\/\/[a-z0-9.-]+|http:\/\/localhost:\d+)$/i.test(r.v)) { if (drvRele.size > 400) drvRele.clear(); drvRele.set(b, r.v); } else if (b) drvRele.delete(b);
+    if (b && typeof r.v === 'string' && RELE_OK.test(r.v)) { if (drvRele.size > 400) drvRele.clear(); drvRele.set(b, r.v); } else if (b) drvRele.delete(b);
     itens.forEach((x) => { if (x.pasta && x.link) drvLinks.set(d + '|' + x.c, x.link); });
     if (!d && !p) {
       const drives = Array.isArray(r.drives) ? r.drives : [];
@@ -993,7 +1008,7 @@
   async function drvIniciar() {
     if (view === 'drive') view = viewAntes;
     drv.pode = null; drv.raiz = []; drv.drives = []; drv.itens = null; drv.erro = ''; drv.idx = false; drv.b = ''; drv.parte = false; drv.fechado = false; drv.busca = false; drv.esp = null; drv.esp0 = 0; drv.vindo = false; drv.n++; drv.e++;
-    drvGuardado.clear(); drvLinks.clear(); drvIndo.clear(); drvRele.clear(); psZerar();
+    drvGuardado.clear(); drvLinks.clear(); drvIndo.clear(); drvRele.clear(); psZerar(); zipParar();
     const cedo = drvCedo; drvCedo = null;
     if (!DRV_URL) return;
     const meu = drv.e;
@@ -1242,7 +1257,13 @@
       // a prévia aparece na hora; quando o navegador sabe abrir o original (e ele não é enorme), troca por ele
       pal.innerHTML = `<img class="vr-img" alt="${esc(x.n)}" src="${esc(previa)}"${x.nat && (x.tam || 0) <= 40e6 ? ` data-orig="${esc(inteiro)}"` : ''}>`;
       const im = pal.firstElementChild, orig = im.getAttribute('data-orig');
-      if (orig) { const o = new Image(); o.onload = () => { if (im.isConnected && im.getAttribute('data-orig') === orig) { im.src = orig; im.classList.add('orig'); } }; o.src = orig; }
+      if (orig) {
+        const o = new Image(), rapido = drvPeloRele('ver', vr.b, x);
+        o.onload = () => { if (im.isConnected && im.getAttribute('data-orig') === orig) { im.src = o.src; im.classList.add('orig'); } };
+        // não abriu pelo relé: se o relé entregou, é o navegador que não abre esta foto (fica a prévia); senão, vem pelo serviço
+        if (rapido) o.onerror = () => { o.onerror = null; releComo(rapido).then((como) => { if (como !== 'vivo') o.src = orig; }); };
+        o.src = rapido || orig;
+      }
     } else if (pode && x.ver === 'video') pal.innerHTML = `<video class="vr-vid" controls autoplay playsinline preload="metadata" poster="${esc(previa)}" src="${esc(toca)}"${volta}></video>`;
     else if (pode && x.ver === 'audio') pal.innerHTML = `<div class="vr-nada"><span class="vr-ico">${ICO_DRV.audio}</span><audio class="vr-aud" controls autoplay src="${esc(toca)}"${volta}></audio></div>`;
     else {
@@ -1262,15 +1283,21 @@
     }
     if (!t.closest || !t.closest('#vrPal')) return;
     const k = $('vrPal').getAttribute('data-k');
-    // o relé de vídeo não respondeu: o player volta para o serviço, do ponto em que estava, e o relé descansa 10 minutos
+    const semTocar = () => verAviso(t.classList.contains('vr-vid') ? 'Este vídeo não toca no navegador (formato de edição ou arquivo muito pesado). Baixe pelo Google Drive para assistir.' : 'Não foi possível tocar este áudio aqui. Você pode baixar ou abrir no Google Drive.', k);
+    // não tocou pelo relé. Se o relé entregou o arquivo, é o navegador que não toca este formato: o aviso sai na hora
+    // e o relé continua valendo. Se o relé não respondeu, o player volta para o serviço, do ponto em que estava, e o
+    // relé descansa 10 minutos.
     const volta = t.getAttribute && t.getAttribute('data-volta');
     if (volta && (t.classList.contains('vr-vid') || t.classList.contains('vr-aud'))) {
-      const onde = t.currentTime || 0;
-      releFora = Date.now() + 10 * 60000;
+      const onde = t.currentTime || 0, pelo = t.currentSrc || t.getAttribute('src');
       t.removeAttribute('data-volta');
-      if (onde > 0) t.addEventListener('loadedmetadata', () => { try { t.currentTime = onde; } catch { /* começa do início */ } }, { once: true });
-      t.src = volta; t.load();
-      const pr = t.play(); if (pr && pr.catch) pr.catch(() => {});
+      releComo(pelo).then((como) => {
+        if (!t.isConnected) return; // a pessoa já passou para outro arquivo
+        if (como === 'vivo' && !onde) { semTocar(); return; }
+        if (onde > 0) t.addEventListener('loadedmetadata', () => { try { t.currentTime = onde; } catch { /* começa do início */ } }, { once: true });
+        t.src = volta; t.load();
+        const pr = t.play(); if (pr && pr.catch) pr.catch(() => {});
+      });
       return;
     }
     if (t.classList.contains('vr-img')) {
@@ -1278,36 +1305,155 @@
       if (orig && t.getAttribute('src') !== orig) { t.src = orig; return; } // sem prévia: tenta o arquivo original
       if (t.classList.contains('peq')) { const s = document.createElement('span'); s.className = 'vr-ico'; s.innerHTML = ICO_DRV[k] || ICO_DRV.outro; t.replaceWith(s); return; }
       verAviso('Não foi possível mostrar esta imagem aqui. Você pode baixar ou abrir no Google Drive.', k);
-    } else if (t.classList.contains('vr-vid')) verAviso('Este vídeo não toca no navegador (formato de edição ou arquivo muito pesado). Baixe pelo Google Drive para assistir.', k);
-    else if (t.classList.contains('vr-aud')) verAviso('Não foi possível tocar este áudio aqui. Você pode baixar ou abrir no Google Drive.', k);
+    } else if (t.classList.contains('vr-vid') || t.classList.contains('vr-aud')) semTocar();
   }, true);
 
-  // baixar: o arquivo vem do Google, passa pelo serviço e vai direto para os downloads do navegador
+  // baixar: o arquivo vem do Google e vai direto para os downloads do navegador. Passa pelo relé quando há um e ele
+  // responde (bem mais rápido); senão, pelo serviço. Vídeo não entra aqui: o botão dele leva para o Google Drive.
   async function drvBaixar(x, b) {
     if (!drvAbre(x, b)) return;
-    const confere = async () => { try { return (await fetch(drvUrl('baixar', b, x), { method: 'HEAD' })).status; } catch { return 0; } };
-    let st = await confere();
-    if (st === 401 || st === 403) {
+    const confere = async (url) => {
+      const c = new AbortController(), h = setTimeout(() => c.abort(), 8000);
+      try { return (await fetch(url, { method: 'HEAD', signal: c.signal })).status; } catch { return 0; } finally { clearTimeout(h); }
+    };
+    const onde = async (bil) => {
+      const rapido = drvFora(x) ? '' : drvPeloRele('baixar', bil, x);
+      if (rapido) {
+        const st = await confere(rapido);
+        if ([200, 401, 403, 404, 415].includes(st)) return { url: rapido, st };
+        releCaiu(); // o relé não respondeu direito: este e os próximos vão pelo serviço
+      }
+      const url = drvUrl('baixar', bil, x);
+      return { url, st: await confere(url) };
+    };
+    let o = await onde(b);
+    if (o.st === 401 || o.st === 403) {
       // o bilhete venceu (a página ficou aberta por muito tempo): pega outro e tenta de novo
       const d = drv.d, p = drv.p, r = await drvPedir(d, p, false);
       if (r.ok && typeof r.b === 'string' && r.b) {
         if (d === drv.d && p === drv.p && !drv.idx) { drv.b = drvGuardar(d, p, r).b; if ($('dVer').open) vr.b = drv.b; }
-        b = r.b; st = await confere();
+        b = r.b; o = await onde(b);
       }
     }
+    const st = o.st;
     if (st !== 200) { toast(st === 404 ? 'Este arquivo não está mais nesta pasta. Atualize a lista.' : st === 0 ? 'Sem conexão para baixar agora.' : 'Não foi possível baixar agora. Tente de novo.', true); return; }
     if (sujo || escrevendo) await flush(); // nada fica sem salvar antes de o navegador começar o download
     const a = document.createElement('a');
-    a.href = drvUrl('baixar', b, x); a.rel = 'noopener'; a.hidden = true; a.setAttribute('data-stop', '1');
+    a.href = o.url; a.rel = 'noopener'; a.hidden = true; a.setAttribute('data-stop', '1');
     document.body.appendChild(a); a.click(); a.remove();
     toast(`Baixando “${x.n}”. Veja nos downloads do navegador.`, true);
   }
 
   // baixar a pasta aberta: o serviço conta os arquivos, a pessoa confirma e o .zip vai para os downloads do navegador.
   // Os vídeos ficam de fora (vídeo se baixa pelo Google Drive).
+  // Com o relé, o próprio navegador busca os arquivos por ele (4 de cada vez) e monta o .zip: é o caminho rápido.
+  // Sem o relé (ou se ele falhar, ou se a pasta for pesada demais para o aparelho), o serviço monta o .zip, mais devagar.
   let zipIndo = false;
+  const ZIP_TOQUE = 300e6, ZIP_MESA = 2e9; // até quanto o navegador junta sozinho (celular e tablet; computador)
+  const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crcMais = (crc, u8) => { let c = crc ^ -1; for (let i = 0; i < u8.length; i++) c = CRC_T[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; };
+  const zipCabe = (r) => typeof r.v === 'string' && RELE_OK.test(r.v) && Date.now() > releFora && Array.isArray(r.lista) && r.lista.length === r.arquivos && r.lista.length > 0
+    && r.lista.every((e) => e && typeof e.i === 'string' && typeof e.c === 'string' && e.c && Number.isInteger(e.t) && e.t >= 0 && Number.isInteger(e.h) && Number.isInteger(e.d))
+    && r.bytes <= (window.matchMedia && matchMedia('(hover: none) and (pointer: coarse)').matches ? ZIP_TOQUE : ZIP_MESA);
+  function zipPintar() {
+    if (zipPintar.h) return;
+    zipPintar.h = requestAnimationFrame(() => {
+      zipPintar.h = 0;
+      const c = $('zipc'), z = zipAtivo;
+      document.body.classList.toggle('zipando', !!z);
+      if (!z) { if (c.hidePopover) { try { c.hidePopover(); } catch { /* já estava fechado */ } } c.hidden = true; return; }
+      $('zipcN').textContent = `Baixando “${z.nome}”`;
+      $('zipcS').textContent = z.feitos >= z.total ? 'Juntando os arquivos…' : `${z.feitos} de ${plural(z.total, 'arquivo', 'arquivos')} · ${tamanho(z.bytes) || '0 KB'} de ${tamanho(z.tudo) || '0 KB'}`;
+      $('zipcB').style.width = Math.max(2, Math.min(100, z.tudo ? (z.bytes / z.tudo) * 100 : (z.feitos / z.total) * 100)).toFixed(1) + '%';
+      c.hidden = false;
+      if (c.showPopover && !c.matches(':popover-open')) { try { c.showPopover(); } catch { /* navegador antigo: aparece atrás das janelas */ } }
+    });
+  }
+  function zipParar() { const z = zipAtivo; if (z) { z.parou = true; z.corta.abort(); } }
+  const zipPeloServico = (r, nome) => {
+    const a = document.createElement('a');
+    a.href = `${DRV_URL}/zip/${r.b}`; a.rel = 'noopener'; a.hidden = true; a.setAttribute('data-stop', '1');
+    document.body.appendChild(a); a.click(); a.remove();
+    return typeof r.nome === 'string' && r.nome ? r.nome : nome + '.zip';
+  };
+  // um arquivo da pasta, pelo relé: vem em pedaços, a conferência (CRC) é feita no caminho e o navegador vai guardando
+  async function zipPegar(r, e, z) {
+    const url = `${r.v}/baixar/${r.b}/${encodeURIComponent(e.i)}`;
+    for (let vez = 0; ; vez++) {
+      let veio = 0;
+      try {
+        const resp = await fetch(url, { signal: z.corta.signal, cache: 'no-store' });
+        if (!resp.ok || !resp.body) { const er = new Error('o relé respondeu ' + resp.status); er.status = resp.status; throw er; }
+        const leitor = resp.body.getReader(), dados = [];
+        let junta = [], n = 0, crc = 0;
+        for (;;) {
+          const { done, value } = await leitor.read();
+          if (done) break;
+          crc = crcMais(crc, value); veio += value.length; n += value.length; junta.push(value);
+          z.bytes += value.length; zipPintar();
+          if (n >= 8 << 20) { dados.push(new Blob(junta)); junta = []; n = 0; } // o navegador guarda o que já veio: não fica tudo na memória da página
+        }
+        if (junta.length) dados.push(new Blob(junta));
+        if (veio !== e.t) throw new Error('o arquivo veio com outro tamanho');
+        return { crc, dados };
+      } catch (er) {
+        z.bytes -= veio; zipPintar();
+        if (z.corta.signal.aborted) throw er;
+        // falha passageira (ou pedidos demais ao mesmo tempo): espera um pouco e tenta de novo, até 3 vezes
+        if (vez >= 2 || (er.status && ![429, 500, 502, 503, 504].includes(er.status))) throw er;
+        await new Promise((ok) => setTimeout(ok, 1200 * (vez + 1)));
+      }
+    }
+  }
+  async function zipAqui(r, nome) {
+    const lista = r.lista, z = zipAtivo = { nome: typeof r.nome === 'string' && r.nome ? r.nome : nome + '.zip', feitos: 0, total: lista.length, bytes: 0, tudo: r.bytes, corta: new AbortController(), parou: false };
+    zipPintar();
+    const prontos = new Array(lista.length);
+    let prox = 0;
+    const braco = async () => { for (;;) { const i = prox++; if (i >= lista.length) return; prontos[i] = await zipPegar(r, lista[i], z); z.feitos++; zipPintar(); } };
+    try {
+      await Promise.all(Array.from({ length: Math.min(4, lista.length) }, braco));
+      // o .zip: cada arquivo com o seu cabeçalho, depois o índice e o fecho (sem compressão: foto e PDF já são comprimidos)
+      const enc = new TextEncoder(), partes = [], centro = [];
+      let pos = 0, tamCentro = 0;
+      lista.forEach((e, i) => {
+        const nomeB = enc.encode(e.c), f = prontos[i];
+        const cab = new DataView(new ArrayBuffer(30));
+        cab.setUint32(0, 0x04034b50, true); cab.setUint16(4, 20, true); cab.setUint16(6, 0x0800, true); cab.setUint16(8, 0, true);
+        cab.setUint16(10, e.h, true); cab.setUint16(12, e.d, true); cab.setUint32(14, f.crc, true); cab.setUint32(18, e.t, true); cab.setUint32(22, e.t, true);
+        cab.setUint16(26, nomeB.length, true);
+        partes.push(cab.buffer, nomeB, ...f.dados);
+        const c = new DataView(new ArrayBuffer(46));
+        c.setUint32(0, 0x02014b50, true); c.setUint16(4, 0x0314, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
+        c.setUint16(12, e.h, true); c.setUint16(14, e.d, true); c.setUint32(16, f.crc, true); c.setUint32(20, e.t, true); c.setUint32(24, e.t, true);
+        c.setUint16(28, nomeB.length, true); c.setUint32(38, (0o100644 << 16) >>> 0, true); c.setUint32(42, pos, true);
+        centro.push(c.buffer, nomeB);
+        tamCentro += 46 + nomeB.length;
+        pos += 30 + nomeB.length + e.t;
+        prontos[i] = null;
+      });
+      const fim = new DataView(new ArrayBuffer(22));
+      fim.setUint32(0, 0x06054b50, true); fim.setUint16(8, lista.length, true); fim.setUint16(10, lista.length, true); fim.setUint32(12, tamCentro, true); fim.setUint32(16, pos, true);
+      const u = URL.createObjectURL(new Blob(partes.concat(centro, [fim.buffer]), { type: 'application/zip' })), a = document.createElement('a');
+      a.href = u; a.download = z.nome; a.hidden = true; a.setAttribute('data-stop', '1');
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(u), 10 * 60000); // depois que o navegador já copiou para os downloads
+      toast(`“${z.nome}” pronto. Veja nos downloads do navegador.`, true);
+    } catch (er) {
+      z.corta.abort(); // para os outros pedidos que ainda estavam vindo
+      if (z.parou) toast('Download da pasta cancelado.');
+      else if ([401, 403, 404, 415].includes(er.status)) toast('Não foi possível baixar a pasta agora. Atualize a lista e tente de novo.', true);
+      else {
+        // o caminho rápido falhou: a pasta desce pelo serviço, como antes
+        releCaiu();
+        zipPeloServico(r, nome);
+        toast('O caminho rápido falhou. A pasta está baixando pelo caminho normal, mais lento. Veja nos downloads do navegador.', true);
+      }
+    } finally { if (zipAtivo === z) zipAtivo = null; zipPintar(); }
+  }
   async function drvZip(el) {
     if (zipIndo || drv.idx || !drv.p || drv.pode !== true) return;
+    if (zipAtivo) { toast('Já tem uma pasta sendo baixada. Espere terminar ou cancele.', true); return; }
     const d = drv.d, p = drv.p, nome = p.slice(p.lastIndexOf('/') + 1);
     zipIndo = true; if (el) el.setAttribute('aria-busy', 'true');
     const r = await drvChamar('/pasta', { d, p });
@@ -1322,12 +1468,11 @@
       return;
     }
     if (typeof r.b !== 'string' || !/^[a-f0-9]{48}$/.test(r.b)) return;
-    ask(`Baixar a pasta “${nome}”?`, `${plural(r.arquivos, 'arquivo', 'arquivos')}, ${tamanho(r.bytes) || '0 KB'}, num único arquivo .zip.${semVideo}${r.docs ? ' Documentos do Google também ficam de fora.' : ''}${r.bytes > 200e6 ? ' É uma pasta pesada: o download pode demorar vários minutos.' : ''}`, async () => {
+    const aqui = zipCabe(r); // dá para o navegador buscar pelo relé e montar
+    ask(`Baixar a pasta “${nome}”?`, `${plural(r.arquivos, 'arquivo', 'arquivos')}, ${tamanho(r.bytes) || '0 KB'}, num único arquivo .zip.${semVideo}${r.docs ? ' Documentos do Google também ficam de fora.' : ''}${!aqui && r.bytes > 200e6 ? ' É uma pasta pesada: o download pode demorar vários minutos.' : ''}`, async () => {
       if (sujo || escrevendo) await flush(); // nada fica sem salvar antes de o navegador começar o download
-      const a = document.createElement('a');
-      a.href = `${DRV_URL}/zip/${r.b}`; a.rel = 'noopener'; a.hidden = true; a.setAttribute('data-stop', '1');
-      document.body.appendChild(a); a.click(); a.remove();
-      toast(`Baixando “${typeof r.nome === 'string' && r.nome ? r.nome : nome + '.zip'}”. Veja nos downloads do navegador.`, true);
+      if (aqui && !zipAtivo && Date.now() > releFora) { zipAqui(r, nome); return; }
+      toast(`Baixando “${zipPeloServico(r, nome)}”. Veja nos downloads do navegador.`, true);
     }, 'Baixar');
   }
 
@@ -2140,6 +2285,7 @@
     if (t.closest('#vrBx')) { const x = vr.lista[vr.i]; if (x) drvBaixar(x, vr.b); return; }
     const dz = t.closest('[data-drv-zip]');
     if (dz) { drvZip(dz); return; }
+    if (t.closest('#zipcX')) { zipParar(); return; }
     // o que cada pessoa vê no Drive (janela do admin)
     const de = t.closest('[data-drv-de]');
     if (de) { abrirDrvPessoa(de.getAttribute('data-drv-de')); return; }

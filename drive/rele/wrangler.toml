@@ -1,4 +1,4 @@
-# Relé de vídeo do Criativo no Cloudflare Workers (plano grátis). Ver worker.js e o LEIA-ME.md do site.
+# Relé do Drive do Criativo no Cloudflare Workers (plano grátis). Ver worker.js e o LEIA-ME.md do site.
 # No ar desde 08/12/2026 em https://criativo-video.chamachurch.workers.dev
 # Publicar (nesta pasta):  npx wrangler deploy
 # Segredo (uma vez):       npx wrangler secret put RELE_CHAVE   (o mesmo valor da variável RELE_CHAVE do serviço do Drive)
@@ -9,3 +9,4 @@ workers_dev = true
 
 [vars]
 PORTEIRO = "https://control-chamachurch-criativo-drive.rumjhv.easypanel.host"
+ORIGENS = "https://chamachurch.com.br,https://www.chamachurch.com.br"

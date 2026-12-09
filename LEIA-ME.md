@@ -212,6 +212,9 @@ vídeos, pautas), no estilo de um quadro do Trello. Não aparece no menu do site
     próprio Criativo, com anterior e próximo), **baixar** (o botão da seta, na lista, na grade e no visualizador)
     e **Abrir no Google Drive ↗** (dentro do visualizador). Ninguém precisa entrar no Google para ver, nem para
     baixar foto, PDF e arquivo de design.
+  - *Foto baixa rápido:* foto, PDF, áudio e arquivo de design descem pelo relé (o caminho rápido, explicado mais
+    abaixo), e a foto original do visualizador também vem por ele. Se o relé falhar, tudo isso volta sozinho para
+    o nosso servidor, mais devagar, sem ninguém precisar fazer nada.
   - *Vídeo se assiste aqui e se baixa pelo Google Drive.* Em arquivo de vídeo, o botão de baixar (a seta com um
     "↗") e o **Baixar pelo Google Drive ↗** do visualizador abrem o download direto do Google, que é bem mais
     rápido do que passar pelo nosso servidor. Para isso a pessoa precisa estar com uma conta Google que tenha
@@ -221,8 +224,13 @@ vídeos, pautas), no estilo de um quadro do Trello. Não aparece no menu do site
   - *Baixar pasta:* dentro de uma pasta, o botão **Baixar pasta** junta os arquivos dela e das pastas de dentro
     num único `.zip`. Antes de começar, a tela mostra quantos arquivos são e quanto pesam. Os vídeos ficam de
     fora (vídeo se baixa pelo Google Drive), e documentos do Google também. Vale para pastas de até 2.000
-    arquivos e 3,5 GB; acima disso, a tela manda abrir no Google Drive. O `.zip` passa pelo nosso servidor,
-    então pasta leve (artes, PDFs) vai bem e pasta com mais de 200 MB vem com o aviso de que pode demorar.
+    arquivos e 3,5 GB; acima disso, a tela manda abrir no Google Drive. Com o relé ligado, o próprio navegador
+    busca os arquivos pelo caminho rápido, quatro de cada vez, e monta o `.zip`: um cartão no canto da tela
+    mostra o andamento ("12 de 138 arquivos · 40 MB de 443 MB") e tem o botão **Cancelar**; quando termina, o
+    `.zip` aparece nos downloads do navegador. É uma pasta de cada vez, e a página precisa ficar aberta até o
+    fim. Isso vale para pastas de até 2 GB no computador e 300 MB no celular e no tablet. Acima disso, ou se o
+    relé falhar, o `.zip` vem pelo nosso servidor, mais devagar, e pasta com mais de 200 MB vem com o aviso de
+    que pode demorar.
   - *O que não abre aqui:* documentos do Google (Docs, Planilhas, Apresentações) só abrem no Google Drive; vídeo
     em formato de edição (ProRes, MXF, MKV) o navegador não toca, e a tela manda baixar pelo Google Drive; foto
     HEIC ou RAW aparece na prévia do Google, e o original vem baixando.
@@ -291,19 +299,38 @@ ou baixa; o disco, não. Vídeo muito pesado (4K bruto) demora para começar: ne
 dependem do acesso que a pessoa tem no próprio Google.
 
 **Baixar pasta.** A página pede a conta em `/pasta` (quantos arquivos, quanto pesa, quantos vídeos ficaram de
-fora) e depois baixa em `/zip/<bilhete>`. O `.zip` é montado na hora: cada arquivo vem do Google e segue para o
-navegador, um depois do outro, sem compressão e **sem gravar nada no servidor**. O tamanho total é avisado antes,
-então o navegador mostra o andamento; se um arquivo mudar no meio do caminho, o download é derrubado (um `.zip`
-pela metade não serve) e basta pedir de novo. No máximo 4 pastas sendo baixadas ao mesmo tempo.
+fora). Há dois caminhos para o `.zip`:
 
-**Relé de vídeo (para assistir rápido; ligado desde 08/12/2026).** O caminho entre o servidor e algumas operadoras é lento
+- *Pelo relé (o rápido).* Com o relé ligado, `/pasta` devolve também a lista dos arquivos (código, caminho dentro
+  do `.zip`, tamanho e data). O navegador busca cada um em `<relé>/baixar/<bilhete>/<arquivo>`, quatro de cada
+  vez, confere o tamanho, calcula a conferência (CRC) e monta o `.zip` ali mesmo, sem compressão. O que já veio
+  fica guardado pelo navegador, no aparelho da pessoa, não no nosso servidor. Pedido que falha é tentado até
+  3 vezes; se mesmo assim não der, o relé descansa 10 minutos e a pasta desce pelo serviço.
+  O limite é o aparelho: 2 GB no computador, 300 MB em celular e tablet (`ZIP_MESA` e `ZIP_TOQUE` em
+  `criativo/criativo.js`).
+- *Pelo serviço (o de reserva).* A página baixa em `/zip/<bilhete>`. O `.zip` é montado na hora: cada arquivo vem
+  do Google e segue para o navegador, um depois do outro, sem compressão e **sem gravar nada no servidor**. O
+  tamanho total é avisado antes, então o navegador mostra o andamento; se um arquivo mudar no meio do caminho, o
+  download é derrubado (um `.zip` pela metade não serve) e basta pedir de novo. No máximo 4 pastas sendo
+  baixadas ao mesmo tempo.
+
+**Relé (para assistir e baixar rápido; ligado desde 08/12/2026).** O caminho entre o servidor e algumas operadoras é lento
 (medido em 08/12/2026: 0,4 MB por segundo até uma internet que recebe 44 MB por segundo da rede do Cloudflare).
-Para o vídeo não dar essa volta, existe um relé: um programa pequeno em `drive/rele/` que roda no **Cloudflare
-Workers, plano grátis**. Com ele ligado, o vídeo e o áudio tocam por um ponto do Cloudflare perto de quem
-assiste, direto do Google. O relé não decide nada sozinho: a cada vídeo ele pergunta ao serviço do Drive
-(`/rele`, com uma chave) se aquele bilhete pode ver aquele arquivo, e o serviço confere a sessão e a permissão
-como sempre; a resposta vale 1 minuto. Se o relé falhar, o player volta sozinho para o serviço e o relé
-descansa 10 minutos.
+Para o arquivo não dar essa volta, existe um relé: um programa pequeno em `drive/rele/` que roda no **Cloudflare
+Workers, plano grátis**. Com ele ligado, passam por um ponto do Cloudflare perto da pessoa, direto do Google:
+
+- o vídeo e o áudio que tocam no visualizador, e a foto original (`<relé>/ver/…`);
+- o download de foto, PDF, áudio e arquivo de design, e cada arquivo do **Baixar pasta** (`<relé>/baixar/…`).
+  Vídeo não desce por aqui (o relé recusa): o download de vídeo continua indo para o Google Drive.
+
+O relé não decide nada sozinho: a cada arquivo ele pergunta ao serviço do Drive (`/rele`, com uma chave) se
+aquele bilhete pode ver ou baixar aquele arquivo, e o serviço confere a sessão e a permissão como sempre; a
+resposta vale 1 minuto. Arquivo de dentro de uma subpasta só é liberado depois que a pessoa pediu o **Baixar
+pasta** daquela pasta. Só as páginas do site conseguem ler a resposta (variável `ORIGENS` no `wrangler.toml`,
+com os endereços do site). Se o relé falhar, o player, a foto e o download voltam sozinhos para o serviço e o
+relé descansa 10 minutos. Arquivo que o navegador não sabe tocar (vídeo em formato de edição, por exemplo) não
+conta como falha: antes de culpar o relé, a página pede a ele só o começo do arquivo; se vier, o aviso de "não
+toca no navegador" aparece na hora e o relé continua valendo.
 
 Hoje ele está em `https://criativo-video.chamachurch.workers.dev`, na conta do Cloudflare que cuida do
 `chamachurch.com.br` (Worker `criativo-video`; o nome `chamachurch` do endereço `workers.dev` vale para a conta
@@ -322,7 +349,9 @@ serviço, depois de 20 segundos ainda não tocava (0,3 MB por segundo). Para des
 Sem `RELE_URL` e `RELE_CHAVE`, tudo toca pelo serviço, como antes. Depois de mexer no `worker.js`, é só
 rodar `npx wrangler deploy` de novo (a chave continua guardada no Cloudflare). A regra do Cloudflare que proíbe vídeo no
 plano comum fala do serviço de CDN deles; o Workers é outro produto, sem essa proibição escrita, mas também sem
-um "pode" explícito para vídeo guardado fora do Cloudflare. Limite do plano grátis: 100 mil pedidos por dia.
+um "pode" explícito para vídeo guardado fora do Cloudflare. Limite do plano grátis: 100 mil pedidos por dia
+(cada arquivo baixado, cada foto original e cada trecho de vídeo conta um; uma pasta de 150 fotos gasta 150).
+Se o limite do dia estourar, o relé passa a recusar e tudo segue pelo serviço até virar o dia.
 
 **Buscar pasta, abrir pela pasta e espaço.** Três pedidos a mais do serviço, todos conferindo a sessão e as
 pastas da pessoa: `/buscar` (pastas pelo nome, direto no Google, no máximo 40; a pergunta junta `name contains`,

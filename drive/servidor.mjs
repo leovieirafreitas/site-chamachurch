@@ -256,7 +256,7 @@ function item(x, pasta, porId) {
     const ver = tela ? (tela.startsWith('image/') ? 'imagem' : tela.startsWith('video/') ? 'video' : 'audio') : k === 'imagem' ? 'imagem' : '';
     if (ver && !google) fora.ver = ver;
     if (tela.startsWith('image/')) fora.nat = true;
-    if (porId && !porId.has(id)) porId.set(id, { nome: n, mime, google, tela });
+    if (porId && !porId.has(id)) porId.set(id, { nome: n, mime, google, tela, k });
   }
   return fora;
 }
@@ -594,7 +594,8 @@ const SEGURO = { 'x-content-type-options': 'nosniff', 'cross-origin-resource-pol
 // nome do arquivo no download: uma versão simples para navegador antigo e a completa (com acento) para os outros
 function anexo(nome) {
   // eslint-disable-next-line no-control-regex
-  const limpo = String(nome).replace(/[\u0000-\u001f\u007f"\\/]/g, '_').slice(0, 200) || 'arquivo';
+  // (um nome cortado no meio de um emoji deixaria meia letra, que não dá para escrever no endereço: vira "_")
+  const limpo = String(nome).replace(/[\u0000-\u001f\u007f"\\/]/g, '_').slice(0, 200).replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '_') || 'arquivo';
   const simples = limpo.normalize('NFD').replace(/[^\x20-\x7e]/g, '').replace(/%/g, '_').trim() || 'arquivo';
   const completo = encodeURIComponent(limpo).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
   return `attachment; filename="${simples}"; filename*=UTF-8''${completo}`;
@@ -742,7 +743,7 @@ function planoDaPasta(b, t) {
     let r;
     try { r = await rc('operations/list', { fs, remote: t.p, opt: { recurse: true, filesOnly: true } }, 60000); } catch (e) {
       // demorou demais para contar: é pasta para o Google Drive
-      if (e.name === 'TimeoutError' || e.name === 'AbortError') return { grande: true, arqs: [], bytes: 0, videos: 0, docs: 0 };
+      if (e.name === 'TimeoutError' || e.name === 'AbortError') return { grande: true, arqs: [], bytes: 0, videos: 0, docs: 0, porId: new Map() };
       throw e;
     }
     const nome = pedacoZip(t.p.slice(t.p.lastIndexOf('/') + 1));
@@ -763,12 +764,12 @@ function planoDaPasta(b, t) {
       usados.add(caminho.toLowerCase());
       const nomeBuf = Buffer.from(caminho, 'utf8');
       if (nomeBuf.length > 60000) { docs++; continue; }
-      arqs.push({ id: f.id, nomeBuf, tam: f.tam, ...dataZip(f.mod) });
+      arqs.push({ id: f.id, nomeBuf, tam: f.tam, nome: f.n, mime: typeof x.MimeType === 'string' ? x.MimeType.split(';')[0].trim().toLowerCase() : '', ...dataZip(f.mod) });
       bytes += f.tam;
       total += 30 + nomeBuf.length + f.tam + 16 + 46 + nomeBuf.length;
     }
     arqs.sort((a, c) => Buffer.compare(a.nomeBuf, c.nomeBuf));
-    return { nome, arqs, bytes, videos, docs, total, grande: arqs.length > MAX_ZIP_ARQS || bytes > MAX_ZIP_BYTES };
+    return { nome, arqs, bytes, videos, docs, total, grande: arqs.length > MAX_ZIP_ARQS || bytes > MAX_ZIP_BYTES, porId: new Map(arqs.map((a) => [a.id, a])) };
   })();
   if (planos.size > 200) planos.clear();
   planos.set(b, { em: Date.now(), pr });
@@ -880,15 +881,33 @@ async function rele(req, res) {
   const b = corpo && typeof corpo.b === 'string' && /^[a-f0-9]{48}$/.test(corpo.b) ? corpo.b : '';
   const id = corpo && typeof corpo.id === 'string' && ID_OK.test(corpo.id) ? corpo.id : '';
   if (!b || !id) return json(400, { ok: false, erro: 'pedido' });
-  const c = await conferir(b, id, 'ver');
-  if (c.status) return json(200, { ok: false, status: c.status });
-  if (!/^(video|audio)\//.test(c.tela)) return json(200, { ok: false, status: 415 }); // o relé é só para o que toca
-  // "recusada": o Google recusou a autorização que o relé tinha (vem só a marca dela). Se é a mesma que está
-  // valendo aqui, renova; se aqui já há outra, é ela que segue (assim cada autorização recusada renova uma vez só)
+  const tipo = corpo.tipo === 'baixar' ? 'baixar' : 'ver';
+  let fora;
+  if (tipo === 'ver') {
+    const c = await conferir(b, id, 'ver');
+    if (c.status) return json(200, { ok: false, status: c.status });
+    if (!/^(video|audio|image)\//.test(c.tela)) return json(200, { ok: false, status: 415 });
+    fora = { tipo: c.tela };
+  } else {
+    // baixar: um arquivo da pasta do bilhete ou, para o "baixar pasta", um arquivo das pastas de dentro (o plano da pasta).
+    // Vídeo não se baixa por aqui (vai pelo Google Drive); documento do Google também não.
+    let c = await conferir(b, id, 'baixar'), a = c.a;
+    if (c.status === 404) {
+      const base = await conferir(b, null, 'baixar');
+      if (base.status) return json(200, { ok: false, status: base.status });
+      const g = planos.get(b);
+      const plano = g ? await g.pr.catch(() => null) : null;
+      a = plano && !plano.grande ? plano.porId.get(id) : null;
+      if (!a) return json(200, { ok: false, status: 404 });
+      c = base;
+    } else if (c.status) return json(200, { ok: false, status: c.status });
+    if (a.k === 'video') return json(200, { ok: false, status: 415 });
+    fora = { tipo: /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(a.mime) ? a.mime : 'application/octet-stream', anexo: anexo(a.nome) };
+  }
   const recusada = typeof corpo.recusada === 'string' && !!acessoAtual.t && corpo.recusada === crypto.createHash('sha256').update(acessoAtual.t).digest('hex').slice(0, 16);
   let t;
   try { t = await acesso(recusada); } catch (e) { console.error('relé:', e.message); return json(200, { ok: false, status: 502 }); }
-  return json(200, { ok: true, t, ate: acessoAtual.ate, tipo: c.tela });
+  return json(200, { ok: true, t, ate: acessoAtual.ate, ...fora });
 }
 
 /* ---------- pedidos ---------- */
@@ -1013,7 +1032,11 @@ const srv = http.createServer(async (req, res) => {
       const conta = { arquivos: plano.arqs.length, bytes: plano.bytes, videos: plano.videos, docs: plano.docs };
       if (plano.grande) return responder(req, res, 200, { ok: false, erro: 'grande', ...conta });
       if (!plano.arqs.length) return responder(req, res, 200, { ok: false, erro: 'vazia', ...conta });
-      return responder(req, res, 200, { ok: true, b, nome: plano.nome + '.zip', ...conta });
+      const fora = { ok: true, b, nome: plano.nome + '.zip', ...conta };
+      // com o relé ligado, o navegador busca os arquivos por ele e monta o .zip ali mesmo (bem mais rápido):
+      // vai a lista com o código, o caminho dentro do .zip, o tamanho e a data de cada arquivo
+      if (RELE) { fora.v = RELE; fora.lista = plano.arqs.map((a) => ({ i: a.id, c: a.nomeBuf.toString('utf8'), t: a.tam, h: a.hora, d: a.dia })); }
+      return responder(req, res, 200, fora);
     }
     const inicio = !d && !p, parte = al !== 'tudo';
     // quem tem pastas escolhidas: no início aparecem só elas (os arquivos soltos do Meu Drive, não)
@@ -1025,7 +1048,7 @@ const srv = http.createServer(async (req, res) => {
     if (inicio && eu.papel === 'admin') { fora.padrao = PADRAO; if (QUEM === 'admin') fora.fechado = true; }
     if (inicio && MIDIA) fora.busca = true; // dá para procurar pasta pelo nome e abrir uma pasta pelo endereço dela
     if (MIDIA && !(parte && inicio)) fora.b = bilheteDe(corpo.token, eu.marca, d, p, lista);
-    if (fora.b && RELE) fora.v = RELE; // por onde o vídeo e o áudio tocam (o relé); sem isto, tocam por aqui mesmo
+    if (fora.b && RELE) fora.v = RELE; // por onde os arquivos chegam mais rápido (o relé); sem isto, vêm por aqui mesmo
     return responder(req, res, 200, fora);
   } catch (e) {
     console.error('erro:', e.message);

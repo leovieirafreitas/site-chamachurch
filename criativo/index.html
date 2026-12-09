@@ -17,7 +17,7 @@
 if(t!=="dark"&&t!=="light")t=(window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches)?"dark":"light";
 document.documentElement.setAttribute("data-theme",t);})();
 </script>
-<link rel="stylesheet" href="criativo.css?v=20261208j">
+<link rel="stylesheet" href="criativo.css?v=20261208k">
 </head>
 <body>
 
@@ -219,9 +219,15 @@ document.documentElement.setAttribute("data-theme",t);})();
 </form></dialog>
 
 <div class="toast" id="toast" role="status" aria-live="polite" popover="manual"></div>
+<!-- andamento do "baixar pasta" quando o navegador busca os arquivos e monta o .zip -->
+<div class="zipc" id="zipc" popover="manual" hidden>
+  <div class="zipc-t"><b id="zipcN"></b><button type="button" class="pbtn zipc-x" id="zipcX" title="Parar este download">Cancelar</button></div>
+  <div class="zipc-b" aria-hidden="true"><i id="zipcB"></i></div>
+  <small id="zipcS"></small>
+</div>
 <div class="sync" id="sync" role="status" hidden></div>
 
 <script src="../js/config.js?v=20261124h"></script>
-<script src="criativo.js?v=20261208j"></script>
+<script src="criativo.js?v=20261208k"></script>
 </body>
 </html>

@@ -22,3 +22,6 @@ supabase/criativo-dados.sql
 # chaves e senhas (Easypanel, Google): nunca vão para o GitHub
 .env
 .env.*
+
+# pasta de trabalho do wrangler (publicação do relé no Cloudflare)
+.wrangler/
