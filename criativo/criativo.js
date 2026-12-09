@@ -1346,10 +1346,11 @@
 
   // baixar a pasta aberta: o serviço conta os arquivos, a pessoa confirma e o .zip vai para os downloads do navegador.
   // Os vídeos ficam de fora (vídeo se baixa pelo Google Drive).
-  // Com o relé, o próprio navegador busca os arquivos por ele (4 de cada vez) e monta o .zip: é o caminho rápido.
+  // Com o relé, o próprio navegador busca os arquivos por ele (6 de cada vez) e monta o .zip: é o caminho rápido.
   // Sem o relé (ou se ele falhar, ou se a pasta for pesada demais para o aparelho), o serviço monta o .zip, mais devagar.
   let zipIndo = false;
   const ZIP_TOQUE = 300e6, ZIP_MESA = 2e9; // até quanto o navegador junta sozinho (celular e tablet; computador)
+  const ZIP_JUNTOS = 6; // quantos arquivos vêm ao mesmo tempo (cada um leva 1 a 2 segundos só para começar: juntos, a pasta anda)
   const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
   const crcMais = (crc, u8) => { let c = crc ^ -1; for (let i = 0; i < u8.length; i++) c = CRC_T[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; };
   const zipCabe = (r) => typeof r.v === 'string' && RELE_OK.test(r.v) && Date.now() > releFora && Array.isArray(r.lista) && r.lista.length === r.arquivos && r.lista.length > 0
@@ -1412,7 +1413,7 @@
     let prox = 0;
     const braco = async () => { for (;;) { const i = prox++; if (i >= lista.length) return; prontos[i] = await zipPegar(r, lista[i], z); z.feitos++; zipPintar(); } };
     try {
-      await Promise.all(Array.from({ length: Math.min(4, lista.length) }, braco));
+      await Promise.all(Array.from({ length: Math.min(ZIP_JUNTOS, lista.length) }, braco));
       // o .zip: cada arquivo com o seu cabeçalho, depois o índice e o fecho (sem compressão: foto e PDF já são comprimidos)
       const enc = new TextEncoder(), partes = [], centro = [];
       let pos = 0, tamCentro = 0;

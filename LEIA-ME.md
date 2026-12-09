@@ -225,7 +225,7 @@ vídeos, pautas), no estilo de um quadro do Trello. Não aparece no menu do site
     num único `.zip`. Antes de começar, a tela mostra quantos arquivos são e quanto pesam. Os vídeos ficam de
     fora (vídeo se baixa pelo Google Drive), e documentos do Google também. Vale para pastas de até 2.000
     arquivos e 3,5 GB; acima disso, a tela manda abrir no Google Drive. Com o relé ligado, o próprio navegador
-    busca os arquivos pelo caminho rápido, quatro de cada vez, e monta o `.zip`: um cartão no canto da tela
+    busca os arquivos pelo caminho rápido, seis de cada vez, e monta o `.zip`: um cartão no canto da tela
     mostra o andamento ("12 de 138 arquivos · 40 MB de 443 MB") e tem o botão **Cancelar**; quando termina, o
     `.zip` aparece nos downloads do navegador. É uma pasta de cada vez, e a página precisa ficar aberta até o
     fim. Isso vale para pastas de até 2 GB no computador e 300 MB no celular e no tablet. Acima disso, ou se o
@@ -302,7 +302,7 @@ dependem do acesso que a pessoa tem no próprio Google.
 fora). Há dois caminhos para o `.zip`:
 
 - *Pelo relé (o rápido).* Com o relé ligado, `/pasta` devolve também a lista dos arquivos (código, caminho dentro
-  do `.zip`, tamanho e data). O navegador busca cada um em `<relé>/baixar/<bilhete>/<arquivo>`, quatro de cada
+  do `.zip`, tamanho e data). O navegador busca cada um em `<relé>/baixar/<bilhete>/<arquivo>`, seis de cada
   vez, confere o tamanho, calcula a conferência (CRC) e monta o `.zip` ali mesmo, sem compressão. O que já veio
   fica guardado pelo navegador, no aparelho da pessoa, não no nosso servidor. Pedido que falha é tentado até
   3 vezes; se mesmo assim não der, o relé descansa 10 minutos e a pasta desce pelo serviço.
