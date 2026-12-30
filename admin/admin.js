@@ -336,6 +336,9 @@
     { k: 'contributions', kind: 'collection' },
     { k: 'serving', kind: 'collection' },
     { k: 'planos', kind: 'plans', label: 'Planos de leitura' },
+    { k: 'grs', kind: 'grs', label: 'GRs no mapa' },
+    { sep: true },
+    { k: 'ingressos', kind: 'tickets', label: 'Eventos e ingressos' },
     { sep: true },
     { k: 'admins', kind: 'admins', label: 'Administradores' },
   ];
@@ -964,12 +967,16 @@
     root.querySelector('[data-logout]').addEventListener('click', () => sb.auth.signOut());
     root.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => openTab(b.dataset.tab)));
     const fromHash = location.hash.slice(1);
+    // /admin/#portaria abre direto o leitor de ingressos (para salvar na tela inicial do celular de quem fica na porta)
+    if (fromHash === 'portaria') { tk.start = 'portaria'; openTab('ingressos'); return; }
     openTab(TABS.some((t) => t.k === fromHash) ? fromHash : 'geral');
   }
 
   function openTab(k) {
     if (state.leaveGuard && !state.leaveGuard()) return;
     state.leaveGuard = null;
+    closeGR();
+    closeTk();
     state.tab = k;
     window.scrollTo({ top: 0 });
     if (location.hash.slice(1) !== k) { try { history.replaceState(null, '', `#${k}`); } catch { /* ignora */ } }
@@ -978,6 +985,8 @@
     if (tab.kind === 'settings') showSettings(k);
     else if (tab.kind === 'collection') showCollection(k);
     else if (tab.kind === 'plans') showPlans();
+    else if (tab.kind === 'grs') showGRs();
+    else if (tab.kind === 'tickets') showTickets();
     else showAdmins();
   }
 
@@ -1262,6 +1271,330 @@
         btn.disabled = false;
         btn.textContent = 'Salvar plano';
       }
+    });
+  }
+
+  /* =======================================================
+     GRs NO MAPA (página /grs)
+     Cada GR é uma casa: tipo (Casais, Solteiros, Jovens…), líder, dia, horário e o ponto no mapa.
+     O líder é ligado pelo e-mail e preenche o endereço na Área do Membro, em "Meu GR";
+     o admin também pode preencher tudo por aqui. Tudo passa pelas funções admin_gr_* do banco.
+     ======================================================= */
+  const GRF = window.CHAMA_GR_FORM;
+  const GR_CORES = ['#f43f5e', '#f97316', '#f59e0b', '#84cc16', '#22c55e', '#14b8a6', '#06b6d4', '#3b82f6', '#6366f1', '#a855f7', '#ec4899', '#ffffff'];
+  let grData = { types: [], grs: [] };
+  let grFilter = '';   // tipo escolhido na lista ('' = todos)
+  let grOpen = null;   // formulário aberto (tem um mapa dentro)
+  function closeGR() { if (grOpen) { grOpen.fim(); grOpen = null; } }
+  const grColor = (c) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c.toLowerCase() : '#ffffff');
+  const grType = (id) => grData.types.find((t) => t.id === id) || { name: 'Sem tipo', color: '#ffffff' };
+  const grHour = (t) => { const m = /^(\d{2}):(\d{2})$/.exec(t || ''); return m ? `${+m[1]}h${m[2] === '00' ? '' : m[2]}` : ''; };
+  const grWhen = (g) => [g.weekday != null ? DIAS[g.weekday] : '', grHour(g.meet_time)].filter(Boolean).join(', ');
+  const grDot = (c) => `<span class="gr-dot" style="--c:${grColor(c)}"></span>`;
+  const grOnMap = (g) => g.active && g.lat != null && grType(g.type_id).active !== false;
+  // "8 pessoas (6 membros, 2 visitantes)": quem o líder colocou no GR, na Área do Membro
+  const grPlural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+  const grPeople = (g) => {
+    const ps = g.people || [];
+    if (!ps.length) return '';
+    const mem = ps.filter((x) => x.kind === 'membro').length;
+    return `${grPlural(ps.length, 'pessoa', 'pessoas')} (${grPlural(mem, 'membro', 'membros')}, ${grPlural(ps.length - mem, 'visitante', 'visitantes')})`;
+  };
+
+  async function loadGRs() {
+    const { data, error } = await sb.rpc('admin_grs_list');
+    if (error) throw error;
+    if (!data?.ok) throw new Error('Seu usuário não tem permissão para isso.');
+    grData = { types: data.types || [], grs: data.grs || [] };
+  }
+
+  async function showGRs() {
+    closeGR();
+    const main = mainEl();
+    main.innerHTML = `
+      ${headHTML('GRs no mapa', 'Os GRs que aparecem no mapa do site (chamachurch.com.br/grs). Cadastre o GR com o e-mail do líder: ele entra na Área do Membro, em “Meu GR”, e coloca o endereço. Você também pode preencher tudo por aqui.', `<div class="a-head__btns"><a class="btn btn--gray" href="../grs/" target="_blank" rel="noopener">${icon('a-ext')}Ver o mapa</a><button class="btn btn--gray" type="button" data-gr-types>Tipos e cores</button><button class="btn btn--white" type="button" data-gr-new>${icon('a-plus')}Novo GR</button></div>`)}
+      <div class="gr-tipos a-grfilter" data-gr-filter></div>
+      <div class="a-list a-list--gr" data-list><p class="a-loading">Carregando…</p></div>`;
+    main.querySelector('[data-gr-new]').addEventListener('click', () => showGREditor(null));
+    main.querySelector('[data-gr-types]').addEventListener('click', showGRTypes);
+    const list = main.querySelector('[data-list]');
+    const filter = main.querySelector('[data-gr-filter]');
+    try {
+      await loadGRs();
+    } catch (err) {
+      list.innerHTML = `<div class="a-empty">${esc(errMsg(err))}</div>`;
+      return;
+    }
+    if (state.tab !== 'grs' || !list.isConnected) return;
+    if (grFilter && !grData.types.some((t) => t.id === grFilter)) grFilter = '';
+
+    function draw() {
+      const count = (id) => grData.grs.filter((g) => !id || g.type_id === id).length;
+      filter.innerHTML = `<button type="button" data-f="" aria-pressed="${grFilter === ''}">Todos · ${count('')}</button>`
+        + grData.types.map((t) => `<button type="button" data-f="${esc(t.id)}" aria-pressed="${grFilter === t.id}">${grDot(t.color)}${esc(t.name)} · ${count(t.id)}</button>`).join('');
+      const rows = grData.grs.filter((g) => !grFilter || g.type_id === grFilter);
+      if (!rows.length) {
+        list.innerHTML = `<div class="a-empty">${grData.grs.length ? 'Nenhum GR desse tipo ainda.' : 'Nenhum GR cadastrado ainda. Clique em “Novo GR” para cadastrar o primeiro.'}</div>`;
+        return;
+      }
+      list.innerHTML = rows.map((g) => {
+        const t = grType(g.type_id);
+        const badges = [
+          !g.active ? '<span class="a-badge">Escondido do mapa</span>' : '',
+          g.active && t.active === false ? '<span class="a-badge">O tipo está escondido</span>' : '',
+          g.lat == null ? '<span class="a-badge a-badge--wait">Falta o ponto no mapa</span>' : '',
+          !g.leader_email ? '<span class="a-badge">Sem e-mail do líder</span>' : '',
+          g.leader_status === 'pendente' ? '<span class="a-badge a-badge--wait">Líder aguardando aprovação em Membros</span>' : '',
+          g.leader_status === 'desligado' ? '<span class="a-badge a-badge--wait">Líder com o acesso desligado em Membros</span>' : '',
+        ].join('');
+        const info = [[g.neighborhood, g.zone, grWhen(g)].filter(Boolean).join(' · ') || 'Sem endereço ainda', grPeople(g)].filter(Boolean).join(' · ');
+        return `
+        <div class="a-item${g.active ? '' : ' is-off'}">
+          <div class="a-thumb a-thumb--gr">${grDot(t.color)}<span>${esc(t.name)}</span></div>
+          <div class="a-item__text">
+            <strong>${esc(g.leader_name)}${g.name ? ` · ${esc(g.name)}` : ''}</strong>
+            <span><em class="a-grtipo">${esc(t.name)} · </em>${esc(info)}${g.leader_email ? ` · ${esc(g.leader_email)}` : ''}</span>
+            ${badges ? `<div class="a-badges">${badges}</div>` : ''}
+          </div>
+          <div class="a-item__actions">
+            ${grOnMap(g) ? `<a class="btn btn--gray btn--sm" href="../grs/#${esc(g.id)}" target="_blank" rel="noopener">Ver no mapa</a>` : ''}
+            <button class="btn btn--gray btn--sm" type="button" data-act="edit" data-id="${esc(g.id)}">Editar</button>
+            <button class="a-icon a-icon--danger" type="button" data-act="del" data-id="${esc(g.id)}" aria-label="Excluir">${icon('a-trash')}</button>
+          </div>
+        </div>`;
+      }).join('');
+    }
+    draw();
+    filter.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-f]');
+      if (!b) return;
+      grFilter = b.dataset.f;
+      draw();
+    });
+    list.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-act]');
+      if (!b) return;
+      const g = grData.grs.find((x) => x.id === b.dataset.id);
+      if (!g) return;
+      if (b.dataset.act === 'edit') { showGREditor(g.id); return; }
+      if (!confirm(`Excluir o GR de ${g.leader_name}?\n\nEle sai do mapa e o endereço cadastrado é apagado. Isso não pode ser desfeito.\n\nDica: para só esconder, edite e desligue “Mostrar no mapa”.`)) return;
+      const { error } = await sb.from('grs').delete().eq('id', g.id);
+      if (error) { toast(errMsg(error), true); return; }
+      toast('GR excluído.');
+      showGRs();
+    });
+  }
+
+  function showGREditor(id) {
+    closeGR();
+    const main = mainEl();
+    const g = id ? grData.grs.find((x) => x.id === id) : null;
+    if (id && !g) { showGRs(); return; }
+    const types = grData.types;
+    if (!types.length) { toast('Crie primeiro um tipo de GR em “Tipos e cores”.', true); showGRTypes(); return; }
+    let typeId = g?.type_id || (types.some((t) => t.id === grFilter) ? grFilter : types[0].id);
+    const email0 = g?.leader_email || '';
+    main.innerHTML = `
+      <button type="button" class="a-back" data-back>${icon('a-left')}GRs no mapa</button>
+      ${headHTML(g ? 'Editar GR' : 'Novo GR', 'Escolha o tipo e coloque o e-mail do líder. O endereço pode ser preenchido aqui ou pelo próprio líder, na Área do Membro.')}
+      <form class="a-planed" novalidate>
+        <section class="a-card a-gred">
+          <div class="a-field"><span id="gr-tipo">Tipo de GR</span>
+            <div class="gr-tipos" role="group" aria-labelledby="gr-tipo" data-gr-type>
+              ${types.map((t) => `<button type="button" data-t="${esc(t.id)}" aria-pressed="${t.id === typeId}">${grDot(t.color)}${esc(t.name)}</button>`).join('')}
+            </div>
+          </div>
+          <label class="a-field"><span>E-mail do líder</span>
+            <input type="email" name="leader_email" maxlength="254" value="${esc(email0)}" placeholder="lider@email.com" autocomplete="off">
+            <small class="a-hint">É com este e-mail que o líder entra na Área do Membro e cadastra o endereço em “Meu GR”. Se ele ainda não for membro, o cadastro dele é criado já aprovado.</small>
+          </label>
+          <label class="a-toggle"><input type="checkbox" name="notify" ${g ? '' : 'checked'}><span class="a-toggle__track"></span>Avisar o líder por e-mail, com o link para cadastrar o endereço</label>
+          <div data-gr-fields></div>
+          <label class="a-toggle"><input type="checkbox" name="active" ${g?.active === false ? '' : 'checked'}><span class="a-toggle__track"></span>Mostrar no mapa</label>
+        </section>
+        ${g ? `<section class="a-card a-grpessoas">
+          <div class="a-grpessoas__topo"><h3>Pessoas do GR</h3><span>${esc(grPeople(g))}</span></div>
+          <p class="a-hint">Quem coloca e tira as pessoas é o líder, na Área do Membro, em “Meu GR”.</p>
+          ${(g.people || []).length ? `<ul class="a-grpessoas__lista">${g.people.map((x) => `
+            <li>
+              <strong>${esc(x.name)}</strong>
+              <span class="a-grpessoas__tipo${x.kind === 'membro' ? ' is-membro' : ''}">${x.kind === 'membro' ? 'Membro' : 'Visitante'}</span>
+              <span class="a-grpessoas__info">${[x.phone ? esc(GRF.foneMasc(x.phone)) : '', esc(x.note)].filter(Boolean).join(' · ')}</span>
+            </li>`).join('')}</ul>` : '<div class="a-empty">O líder ainda não colocou ninguém na lista.</div>'}
+        </section>` : ''}
+        <div class="a-planed__foot">
+          <span class="a-hint" data-save-status></span>
+          <button type="submit" class="btn btn--white">Salvar GR</button>
+        </div>
+      </form>`;
+    const form = main.querySelector('form');
+    let dirty = false;
+    const markDirty = () => { dirty = true; form.querySelector('[data-save-status]').textContent = 'Alterações ainda não salvas.'; };
+    state.leaveGuard = () => !dirty || confirm('Sair sem salvar as alterações deste GR?');
+    const myForm = GRF.montar(main.querySelector('[data-gr-fields]'), g || {}, { cor: grColor(grType(typeId).color), aoMudar: markDirty, admin: true });
+    grOpen = myForm;
+
+    main.querySelector('[data-gr-type]').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-t]');
+      if (!b) return;
+      typeId = b.dataset.t;
+      main.querySelectorAll('[data-t]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.t === typeId)));
+      myForm.cor(grColor(grType(typeId).color));
+      markDirty();
+    });
+    // e-mail novo: já deixa marcado o aviso para o líder
+    form.elements.leader_email.addEventListener('input', () => {
+      const v = form.elements.leader_email.value.trim().toLowerCase();
+      if (v && v !== email0) form.elements.notify.checked = true;
+      if (!v) form.elements.notify.checked = false;
+      markDirty();
+    });
+    form.elements.notify.addEventListener('change', markDirty);
+    form.elements.active.addEventListener('change', markDirty);
+    main.querySelector('[data-back]').addEventListener('click', () => {
+      if (state.leaveGuard && !state.leaveGuard()) return;
+      state.leaveGuard = null;
+      showGRs();
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const bad = myForm.conferir();
+      if (bad) { toast(bad, true); return; }
+      const email = form.elements.leader_email.value.trim().toLowerCase();
+      if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast(GRF.ERROS.email, true); form.elements.leader_email.focus(); return; }
+      const notify = form.elements.notify.checked && !!email;
+      const btn = form.querySelector('[type="submit"]');
+      btn.disabled = true;
+      btn.textContent = 'Salvando…';
+      try {
+        const payload = { id: g?.id || null, type_id: typeId, leader_email: email, active: form.elements.active.checked, ...myForm.ler() };
+        const { data, error } = await sb.rpc('admin_gr_save', { p: payload, p_notify: notify });
+        if (error) throw error;
+        if (!data?.ok) throw new Error(GRF.ERROS[data?.error] || 'Não foi possível salvar o GR.');
+        dirty = false;
+        state.leaveGuard = null;
+        const extra = [
+          data.invite === 'enviado' ? 'O líder recebeu o e-mail com o link.' : '',
+          data.invite === 'falhou' ? 'O e-mail para o líder não saiu: avise por WhatsApp.' : '',
+          data.leader_status === 'pendente' ? 'Atenção: esse e-mail está aguardando aprovação em Membros.' : '',
+          data.leader_status === 'desligado' ? 'Atenção: esse e-mail está com o acesso desligado em Membros.' : '',
+        ].filter(Boolean).join(' ');
+        toast(`GR salvo.${extra ? ` ${extra}` : ''}`, data.invite === 'falhou');
+        showGRs();
+      } catch (err) {
+        toast(errMsg(err), true);
+        btn.disabled = false;
+        btn.textContent = 'Salvar GR';
+      }
+    });
+  }
+
+  /* ---------- tipos de GR: nome, cor e ordem das abas do mapa ---------- */
+  async function showGRTypes(editId) {
+    closeGR();
+    const main = mainEl();
+    main.innerHTML = `
+      <button type="button" class="a-back" data-back>${icon('a-left')}GRs no mapa</button>
+      ${headHTML('Tipos e cores', 'Cada tipo vira uma aba no mapa e uma cor de ponto. A ordem aqui é a ordem das abas.', `<button class="btn btn--white" type="button" data-type-new>${icon('a-plus')}Novo tipo</button>`)}
+      <div data-type-form></div>
+      <div class="a-list a-list--gr" data-list><p class="a-loading">Carregando…</p></div>`;
+    main.querySelector('[data-back]').addEventListener('click', showGRs);
+    const list = main.querySelector('[data-list]');
+    const formBox = main.querySelector('[data-type-form]');
+    try {
+      await loadGRs();
+    } catch (err) {
+      list.innerHTML = `<div class="a-empty">${esc(errMsg(err))}</div>`;
+      return;
+    }
+    if (state.tab !== 'grs' || !list.isConnected) return;
+    const rows = grData.types;
+
+    function openForm(t) {
+      let color = grColor(t?.color || GR_CORES.find((c) => !rows.some((r) => grColor(r.color) === c)) || GR_CORES[0]);
+      formBox.innerHTML = `
+        <form class="a-card a-gred a-typeform" novalidate>
+          <label class="a-field"><span>Nome do tipo</span><input type="text" name="name" maxlength="40" value="${esc(t?.name || '')}" placeholder="Ex.: Mulheres" autocomplete="off"></label>
+          <div class="a-field"><span id="gr-cor">Cor no mapa</span>
+            <div class="a-cores" role="group" aria-labelledby="gr-cor">
+              ${[...new Set([...GR_CORES, color])].map((c) => `<button type="button" data-c="${c}" style="--c:${c}" aria-pressed="${c === color}" aria-label="Cor ${c}"></button>`).join('')}
+            </div>
+          </div>
+          <label class="a-toggle"><input type="checkbox" name="active" ${t?.active === false ? '' : 'checked'}><span class="a-toggle__track"></span>Mostrar no mapa</label>
+          <div class="a-form__foot"><button type="button" class="btn btn--gray" data-cancel>Cancelar</button><button type="submit" class="btn btn--white">${t ? 'Salvar tipo' : 'Criar tipo'}</button></div>
+        </form>`;
+      const form = formBox.querySelector('form');
+      form.querySelector('.a-cores').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-c]');
+        if (!b) return;
+        color = b.dataset.c;
+        form.querySelectorAll('[data-c]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.c === color)));
+      });
+      form.querySelector('[data-cancel]').addEventListener('click', () => { formBox.innerHTML = ''; });
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const name = form.elements.name.value.trim();
+        if (!name) { toast('Dê um nome ao tipo.', true); form.elements.name.focus(); return; }
+        const btn = form.querySelector('[type="submit"]');
+        btn.disabled = true;
+        try {
+          const { data, error } = await sb.rpc('admin_gr_type_save', { p: { id: t?.id || null, name, color, active: form.elements.active.checked } });
+          if (error) throw error;
+          if (!data?.ok) throw new Error(data?.error === 'nome' ? 'Dê um nome ao tipo.' : data?.error === 'cor' ? 'Escolha uma cor.' : 'Não foi possível salvar o tipo.');
+          toast(t ? 'Tipo salvo.' : 'Tipo criado.');
+          showGRTypes();
+        } catch (err) {
+          toast(errMsg(err), true);
+          btn.disabled = false;
+        }
+      });
+      form.elements.name.focus();
+      form.scrollIntoView({ block: 'nearest' });
+    }
+
+    list.innerHTML = rows.length ? rows.map((t, i) => `
+      <div class="a-item${t.active ? '' : ' is-off'}">
+        <div class="a-thumb a-thumb--gr a-thumb--cor">${grDot(t.color)}</div>
+        <div class="a-item__text">
+          <strong>${esc(t.name)}</strong>
+          <span>${t.total} ${t.total === 1 ? 'GR' : 'GRs'}${t.active ? '' : ' · a aba e os GRs desse tipo não aparecem no mapa'}</span>
+          ${t.active ? '' : '<div class="a-badges"><span class="a-badge">Escondido do mapa</span></div>'}
+        </div>
+        <div class="a-item__actions">
+          <button class="a-icon" type="button" data-act="up" data-i="${i}" aria-label="Subir" ${i === 0 ? 'disabled' : ''}>${icon('a-up')}</button>
+          <button class="a-icon" type="button" data-act="down" data-i="${i}" aria-label="Descer" ${i === rows.length - 1 ? 'disabled' : ''}>${icon('a-down')}</button>
+          <button class="btn btn--gray btn--sm" type="button" data-act="edit" data-i="${i}">Editar</button>
+          <button class="a-icon a-icon--danger" type="button" data-act="del" data-i="${i}" aria-label="Excluir">${icon('a-trash')}</button>
+        </div>
+      </div>`).join('') : '<div class="a-empty">Nenhum tipo ainda. Clique em “Novo tipo”.</div>';
+    main.querySelector('[data-type-new]').addEventListener('click', () => openForm(null));
+    if (editId) { const t = rows.find((x) => x.id === editId); if (t) openForm(t); }
+    list.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-act]');
+      if (!b) return;
+      const i = +b.dataset.i;
+      const t = rows[i];
+      if (b.dataset.act === 'edit') { openForm(t); return; }
+      if (b.dataset.act === 'del') {
+        if (t.total > 0) { toast(`Há ${t.total} ${t.total === 1 ? 'GR' : 'GRs'} desse tipo. Mude o tipo deles antes, ou edite e desligue “Mostrar no mapa”.`, true); return; }
+        if (!confirm(`Excluir o tipo “${t.name}”?`)) return;
+        const { error } = await sb.from('gr_types').delete().eq('id', t.id);
+        if (error) { toast(/foreign key/i.test(error.message || '') ? 'Há GRs desse tipo. Mude o tipo deles antes.' : errMsg(error), true); return; }
+        toast('Tipo excluído.');
+        showGRTypes();
+        return;
+      }
+      const j = b.dataset.act === 'up' ? i - 1 : i + 1;
+      if (j < 0 || j >= rows.length) return;
+      [rows[i], rows[j]] = [rows[j], rows[i]];
+      try {
+        const ups = rows.map((r, idx) => (r.position !== idx ? sb.from('gr_types').update({ position: idx }).eq('id', r.id) : null)).filter(Boolean);
+        const res = await Promise.all(ups);
+        const bad = res.find((x) => x.error);
+        if (bad) throw bad.error;
+      } catch (err) { toast(errMsg(err), true); }
+      showGRTypes();
     });
   }
 
@@ -1571,6 +1904,1184 @@
   }
 
   /* =======================================================
+     EVENTOS E INGRESSOS (página /eventos)
+     Eventos com ingresso vendido pelo site, pago por Pix (PagBank). Aqui ficam: a lista dos eventos,
+     o editor do evento e dos ingressos, os pedidos, a portaria (ler o QR code na entrada) e o pagamento.
+     Tudo passa pelas funções admin_ticket_* do banco (supabase/eventos.sql). Excluir evento ou ingresso
+     é direto na tabela: o banco recusa se já teve pedido.
+     ======================================================= */
+  const TK_CACHE = 'chama-admin-eventos';
+  // events: lista dos eventos (fica guardada enquanto a aba do navegador estiver aberta, para a tela aparecer na hora)
+  // details/orders: o que já foi aberto nesta visita · stop: desliga a câmera e os relógios da portaria
+  const tk = { events: null, details: {}, orders: {}, gateway: null, stop: null, start: '', filter: { q: '', st: '' } };
+  try { tk.events = JSON.parse(sessionStorage.getItem(TK_CACHE) || 'null'); } catch { /* sem cópia guardada */ }
+
+  function closeTk() { if (tk.stop) { const f = tk.stop; tk.stop = null; f(); } }
+  const tkOn = () => state.tab === 'ingressos';
+  const tkHash = (k) => { try { if (location.hash.slice(1) !== k) history.replaceState(null, '', `#${k}`); } catch { /* ignora */ } };
+  async function tkRpc(name, args) {
+    const { data, error } = await sb.rpc(name, args);
+    if (error) throw error;
+    if (data && data.ok === false && data.error === 'permissao') throw new Error('Seu usuário não tem permissão para isso.');
+    return data;
+  }
+  async function tkLoadEvents() {
+    const data = await tkRpc('admin_ticket_events');
+    tk.events = data?.events || [];
+    try { sessionStorage.setItem(TK_CACHE, JSON.stringify(tk.events)); } catch { /* sem lugar para guardar */ }
+    return tk.events;
+  }
+  async function tkLoadOrders(evId) {
+    const data = await tkRpc('admin_ticket_orders', { p_event: evId });
+    tk.orders[evId] = data?.orders || [];
+    return tk.orders[evId];
+  }
+  async function tkLoadGateway() {
+    const data = await tkRpc('admin_ticket_gateway_get');
+    tk.gateway = data;
+    return data;
+  }
+
+  // código do ingresso do jeito que a pessoa vê: ABCD-EFGH-JKLM
+  const tkCode = (c) => String(c || '').replace(/(.{4})(?=.)/g, '$1-');
+  // o que o leitor leu (o endereço do ingresso) ou o que foi digitado -> só as letras e números do código
+  const tkKey = (raw) => { const s = String(raw || ''); return ((s.match(/[?&]c=([A-Za-z0-9-]{6,30})/) || [])[1] || s).replace(/[^A-Za-z0-9]/g, '').toUpperCase(); };
+  const tkFold = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const tkSlug = (s) => tkFold(s).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80).replace(/-+$/, '');
+  // Datas sempre na hora de Manaus, que não tem horário de verão: 4 horas atrás de Greenwich (-04:00),
+  // não importa o fuso do computador de quem está no painel.
+  const tkParts = (iso) => { const d = new Date(iso); return iso && !Number.isNaN(+d) ? new Date(+d - 4 * 3600e3) : null; };
+  const tkToInput = (iso) => { const d = tkParts(iso); return d ? d.toISOString().slice(0, 16) : ''; };
+  const tkFromInput = (v) => (/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(v || '') ? `${v.slice(0, 16)}:00-04:00` : '');
+  const tkDay = (iso) => { const d = tkParts(iso); return d ? `${pad(d.getUTCDate())}/${pad(d.getUTCMonth() + 1)}/${d.getUTCFullYear()}` : ''; };
+  const tkHour = (iso) => { const d = tkParts(iso); return d ? `${pad(d.getUTCHours())}h${pad(d.getUTCMinutes())}` : ''; };
+  const tkDate = (iso) => (tkParts(iso) ? `${tkDay(iso)} às ${tkHour(iso)}` : '');
+  // hora de uma entrada: "19h02" se foi hoje, "12/03 às 19h02" se foi outro dia
+  const tkClock = (iso) => (tkDay(iso) === tkDay(new Date().toISOString()) ? tkHour(iso) : `${tkDay(iso).slice(0, 5)} às ${tkHour(iso)}`);
+  const tkWhen = (e) => e.when_text || tkDate(e.starts_at) || 'Sem data';
+  const tkPhone = (p) => {
+    let d = String(p || '').replace(/\D/g, '');
+    if (d.length > 11 && d.startsWith('55')) d = d.slice(2);
+    return d.length >= 10 ? `(${d.slice(0, 2)}) ${d.slice(2, d.length - 4)}-${d.slice(-4)}` : d;
+  };
+  // "50", "50,00", "1.250,00" ou "12.5" -> centavos. Devolve null se não for um valor.
+  const tkPrice = (v) => {
+    const s = String(v || '').replace(/r\$|\s/gi, '');
+    let n;
+    if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(s)) n = parseFloat(s.replace(/\./g, '').replace(',', '.'));
+    else if (/^\d+([.,]\d{1,2})?$/.test(s)) n = parseFloat(s.replace(',', '.'));
+    else return null;
+    const c = Math.round(n * 100);
+    return c >= 0 && c <= 10000000 ? c : null;
+  };
+  const tkPriceInput = (cents) => (cents == null ? '' : (cents / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  const tkBadge = (e) => {
+    if (!e.active) return '<span class="a-badge">Rascunho: não aparece na página</span>';
+    if (e.sales === 'em_breve') return '<span class="a-badge a-badge--wait">Publicado · as vendas ainda não abriram</span>';
+    if (e.sales === 'encerrado') return '<span class="a-badge">Publicado · vendas encerradas</span>';
+    return '<span class="a-badge a-tk-badge--on">Publicado · vendas abertas</span>';
+  };
+  const tkFkError = (err) => /foreign key|violates|restrict|2350[13]|23001/i.test(`${err?.message || ''} ${err?.details || ''} ${err?.code || ''}`);
+  const TK_STATUS = { pago: 'Pago', aguardando: 'Aguardando o Pix', expirado: 'Expirado (não pagou)', cancelado: 'Cancelado' };
+  const tkBackBtn = (label) => `<button type="button" class="a-back" data-back>${icon('a-left')}${esc(label)}</button>`;
+
+  async function tkDeleteEvent(e) {
+    if (!confirm(`Excluir o evento “${e.title}”?\n\nOs ingressos cadastrados nele também são apagados. Isso não pode ser desfeito.\n\nDica: para só tirar do ar, edite e desligue “Publicado”.`)) return false;
+    const { error } = await sb.from('ticket_events').delete().eq('id', e.id);
+    if (error) {
+      toast(tkFkError(error) ? 'Este evento já teve pedidos, então não pode ser excluído. Para tirar do ar, edite e desligue “Publicado”.' : errMsg(error), true);
+      return false;
+    }
+    delete tk.details[e.id];
+    if (tk.events) tk.events = tk.events.filter((x) => x.id !== e.id);
+    toast('Evento excluído.');
+    return true;
+  }
+
+  // aviso no topo da lista: pagamento em teste ou sem token
+  async function tkGatewayNote(box) {
+    const paint = (g) => {
+      if (!g || !box.isConnected) return;
+      const amb = g.env === 'producao' ? 'produção' : 'teste';
+      const has = g.env === 'producao' ? g.has_producao : g.has_sandbox;
+      box.innerHTML = !has
+        ? `<div class="a-tk-note a-tk-note--warn"><p><strong>O pagamento ainda não está ligado.</strong> Falta guardar o token do PagBank (ambiente de ${amb}). Sem ele, o Pix não é gerado e ninguém consegue pagar.</p><button type="button" class="btn btn--white btn--sm" data-tk-pay>Abrir Pagamento</button></div>`
+        : g.env !== 'producao'
+          ? '<div class="a-tk-note"><p><strong>O pagamento está em modo de teste.</strong> Os Pix gerados não valem dinheiro de verdade. Quando for vender, mude para Produção em “Pagamento (PagBank)”.</p></div>'
+          : '';
+      box.querySelector('[data-tk-pay]')?.addEventListener('click', () => showTkPay());
+    };
+    paint(tk.gateway);
+    try { paint(await tkLoadGateway()); } catch { /* o aviso é só uma ajuda */ }
+  }
+
+  /* ---------- lista dos eventos ---------- */
+  async function showTickets() {
+    closeTk();
+    if (tk.start === 'portaria') { tk.start = ''; showTkDoor(null); return; }
+    tkHash('ingressos');
+    // o menu é comprido: garante que o botão desta aba esteja à vista (no celular o menu rola de lado)
+    const showTab = () => { try { root.querySelector('[data-tab="ingressos"]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch { /* ignora */ } };
+    showTab();
+    document.fonts?.ready?.then(() => { if (tkOn()) showTab(); });   // a letra do site chega depois e muda as larguras
+    const main = mainEl();
+    main.innerHTML = `
+      ${headHTML('Eventos e ingressos', 'Eventos com ingresso vendido pelo site (chamachurch.com.br/eventos), pago por Pix. Crie o evento e os ingressos, acompanhe os pedidos e, no dia, use a Portaria para ler o QR code de quem chega.', `<div class="a-head__btns"><a class="btn btn--gray" href="../eventos/" target="_blank" rel="noopener">${icon('a-ext')}Ver a página</a><button class="btn btn--gray" type="button" data-tk-pay>Pagamento (PagBank)</button><button class="btn btn--gray" type="button" data-tk-door>Portaria</button><button class="btn btn--white" type="button" data-tk-new>${icon('a-plus')}Novo evento</button></div>`)}
+      <div data-tk-note></div>
+      <div class="a-list a-tk-list" data-list><p class="a-loading">Carregando…</p></div>`;
+    const list = main.querySelector('[data-list]');
+    main.querySelector('[data-tk-new]').addEventListener('click', () => showTkEditor(null));
+    main.querySelector('[data-tk-pay]').addEventListener('click', () => showTkPay());
+    main.querySelector('[data-tk-door]').addEventListener('click', () => showTkDoor(null));
+
+    const draw = () => {
+      const rows = tk.events || [];
+      if (!rows.length) {
+        list.innerHTML = '<div class="a-empty">Nenhum evento ainda. Clique em “Novo evento” para criar o primeiro.</div>';
+        return;
+      }
+      list.innerHTML = rows.map((e) => `
+        <div class="a-item a-tk-ev">
+          <div class="a-thumb">${e.cover_url ? `<img src="${esc(e.cover_url)}" alt=""${photoStyle(e.cover_url)}>` : 'Sem capa'}</div>
+          <div class="a-item__text">
+            <strong>${esc(e.title)}</strong>
+            <span>${esc([tkWhen(e), e.venue].filter(Boolean).join(' · '))}</span>
+            <div class="a-badges">${tkBadge(e)}${e.types ? '' : '<span class="a-badge a-badge--wait">Sem ingressos cadastrados</span>'}</div>
+            <div class="a-tk-nums">
+              <span><b>${e.sold}</b> ${e.sold === 1 ? 'ingresso vendido' : 'ingressos vendidos'}</span>
+              <span><b>${e.checked_in}</b> ${e.checked_in === 1 ? 'entrada' : 'entradas'}</span>
+              <span><b>${esc(money(e.revenue_cents))}</b> arrecadado</span>
+              ${e.pending ? `<span><b>${e.pending}</b> ${e.pending === 1 ? 'pedido aguardando o Pix' : 'pedidos aguardando o Pix'}</span>` : ''}
+            </div>
+          </div>
+          <div class="a-item__actions">
+            <button class="btn btn--gray btn--sm" type="button" data-act="edit" data-id="${esc(e.id)}">Editar</button>
+            <button class="btn btn--gray btn--sm" type="button" data-act="orders" data-id="${esc(e.id)}">Pedidos</button>
+            <button class="btn btn--gray btn--sm" type="button" data-act="door" data-id="${esc(e.id)}">Portaria</button>
+            <a class="btn btn--gray btn--sm" href="../eventos/?e=${esc(encodeURIComponent(e.slug))}" target="_blank" rel="noopener">${e.active ? 'Ver página' : 'Ver prévia'}</a>
+          </div>
+        </div>`).join('');
+    };
+    list.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-act]');
+      if (!b) return;
+      const e = (tk.events || []).find((x) => x.id === b.dataset.id);
+      if (!e) return;
+      if (b.dataset.act === 'edit') showTkEditor(e.id);
+      else if (b.dataset.act === 'orders') showTkOrders(e.id);
+      else if (b.dataset.act === 'door') showTkDoor(e.id);
+    });
+    if (tk.events) draw();
+    tkGatewayNote(main.querySelector('[data-tk-note]'));
+    try {
+      await tkLoadEvents();
+    } catch (err) {
+      if (!list.isConnected) return;
+      if (tk.events) toast(errMsg(err), true);
+      else list.innerHTML = `<div class="a-empty">${esc(errMsg(err))}</div>`;
+      return;
+    }
+    if (!tkOn() || !list.isConnected) return;
+    draw();
+  }
+
+  /* ---------- editor do evento e dos ingressos ---------- */
+  function tkTypeHTML(t = {}) {
+    const isNew = !t.id;
+    const stats = isNew ? 'Novo: ainda não foi salvo' : `${t.sold || 0} ${t.sold === 1 ? 'vendido' : 'vendidos'}${t.reserved ? ` · ${t.reserved} ${t.reserved === 1 ? 'reservado' : 'reservados'} (aguardando o Pix)` : ''}`;
+    return `
+      <div class="a-tk-type" data-type data-id="${esc(t.id || '')}" data-used="${t.used ? '1' : ''}">
+        <div class="a-tk-type__top">
+          <span class="a-day__n" data-type-n>Ingresso</span>
+          <span class="a-tk-type__stats">${esc(stats)}</span>
+          <span class="a-tk-type__btns">
+            <button type="button" class="a-icon" data-type-act="up" aria-label="Subir ingresso">${icon('a-up')}</button>
+            <button type="button" class="a-icon" data-type-act="down" aria-label="Descer ingresso">${icon('a-down')}</button>
+            <button type="button" class="a-icon a-icon--danger" data-type-act="del" aria-label="Tirar ingresso">${icon('a-trash')}</button>
+          </span>
+        </div>
+        <div class="a-tk-type__grid">
+          <label class="a-field a-tk-type__name"><span>Nome do ingresso</span><input type="text" data-f="name" maxlength="80" value="${esc(t.name || '')}" placeholder="Ex.: Entrada liberada" autocomplete="off"></label>
+          <label class="a-field"><span>Preço (R$)</span><input type="text" inputmode="decimal" data-f="price" value="${esc(tkPriceInput(isNew ? null : t.price_cents))}" placeholder="50,00" autocomplete="off"><small class="a-hint">0 = gratuito</small></label>
+          <label class="a-field"><span>Quantidade</span><input type="text" inputmode="numeric" data-f="quantity" value="${t.quantity == null ? '' : esc(t.quantity)}" placeholder="Sem limite" autocomplete="off"><small class="a-hint">Vazio = sem limite</small></label>
+          <label class="a-field"><span>Máximo por pedido</span><input type="text" inputmode="numeric" data-f="max" value="${esc(t.max_per_order || 10)}" autocomplete="off"><small class="a-hint">De 1 a 50</small></label>
+          <label class="a-field a-tk-type__desc"><span>Descrição (opcional)</span><input type="text" data-f="description" maxlength="300" value="${esc(t.description || '')}" placeholder="Ex.: Acesso às três noites, lugar livre" autocomplete="off"></label>
+          <label class="a-toggle a-tk-type__on"><input type="checkbox" data-f="active" ${t.active === false ? '' : 'checked'}><span class="a-toggle__track"></span>À venda</label>
+        </div>
+        <p class="a-error a-tk-err" data-type-err hidden></p>
+      </div>`;
+  }
+
+  async function showTkEditor(id) {
+    closeTk();
+    tkHash('ingressos');
+    const main = mainEl();
+    let dirty = false;
+    let shown = null;      // o que está na tela (para não redesenhar à toa quando chega a versão nova do banco)
+    let removed = [];      // ingressos já salvos que foram tirados da lista: são apagados ao salvar
+    const back = () => {
+      if (state.leaveGuard && !state.leaveGuard()) return;
+      state.leaveGuard = null;
+      showTickets();
+    };
+
+    function render(data) {
+      shown = JSON.stringify(data);
+      const ev = data.event;
+      removed = [];
+      dirty = false;
+      main.innerHTML = `
+        ${tkBackBtn('Eventos e ingressos')}
+        ${headHTML(id ? 'Editar evento' : 'Novo evento', 'Preencha os dados do evento e crie os ingressos, cada um com o nome e o preço que você quiser. No fim, clique em “Salvar evento”.', id ? `<div class="a-head__btns"><a class="btn btn--gray" href="../eventos/?e=${esc(encodeURIComponent(ev.slug))}" target="_blank" rel="noopener">${icon('a-ext')}${ev.active ? 'Ver página' : 'Ver prévia'}</a><button class="btn btn--gray" type="button" data-go="orders">Pedidos</button><button class="btn btn--gray" type="button" data-go="door">Portaria</button></div>` : '')}
+        <form class="a-planed" novalidate>
+          <section class="a-card a-form">
+            <label class="a-field"><span>Nome do evento</span><input type="text" name="title" maxlength="120" value="${esc(ev.title)}" placeholder="Ex.: Conferência Despertar Profético" autocomplete="off"><small class="a-error a-tk-err" data-err="title" hidden></small></label>
+            <label class="a-field"><span>Endereço da página (opcional)</span><input type="text" name="slug" maxlength="80" value="${esc(ev.slug)}" placeholder="Se ficar vazio, é feito a partir do nome" autocomplete="off" autocapitalize="none" spellcheck="false">
+              <small class="a-hint">A página fica em: <strong data-slug-view></strong>${id ? ' · Se mudar depois de divulgar, o link antigo para de funcionar.' : ''}</small><small class="a-error a-tk-err" data-err="slug" hidden></small></label>
+            <label class="a-field"><span>Frase curta</span><input type="text" name="summary" maxlength="200" value="${esc(ev.summary)}" placeholder="Ex.: Três noites de avivamento, palavra e adoração." autocomplete="off"><small class="a-hint">Aparece embaixo do nome do evento.</small></label>
+            <label class="a-field"><span>Descrição</span><textarea name="description" maxlength="8000" rows="9" class="a-tk-desc" placeholder="Conte o que vai acontecer, quem vai ministrar, o que está incluído no ingresso…">${esc(ev.description)}</textarea><small class="a-hint">Deixe uma linha em branco entre os parágrafos.</small></label>
+            ${fieldHTML({ k: 'cover_url', label: 'Capa do evento', type: 'image', folder: 'eventos', hint: 'Foto ou arte horizontal. Ideal: 1920 × 1080.', frames: [{ l: 'Capa na página do evento', r: 16 / 9 }] }, ev.cover_url || '')}
+          </section>
+
+          <section class="a-card a-form">
+            <h2 class="a-tk-h2 a-full">Quando e onde</h2>
+            <label class="a-field a-field--half a-tk-half"><span>Começa em</span><input class="a-input a-tk-date" type="datetime-local" name="starts_at" value="${esc(tkToInput(ev.starts_at))}"><small class="a-hint">Dia e hora de Manaus.</small></label>
+            <label class="a-field a-field--half a-tk-half"><span>Termina em (opcional)</span><input class="a-input a-tk-date" type="datetime-local" name="ends_at" value="${esc(tkToInput(ev.ends_at))}"><small class="a-error a-tk-err" data-err="ends_at" hidden></small></label>
+            <label class="a-field"><span>Data escrita do seu jeito (opcional)</span><input type="text" name="when_text" maxlength="120" value="${esc(ev.when_text)}" placeholder="Ex.: 12 a 14 de março, sempre às 19h30" autocomplete="off"><small class="a-hint">Se preencher, este texto aparece no lugar da data, na página, no e-mail e no ingresso.</small></label>
+            <label class="a-field a-field--half a-tk-half"><span>Local</span><input type="text" name="venue" maxlength="120" value="${esc(ev.venue)}" placeholder="Ex.: Chama Cidade Nova" autocomplete="off"></label>
+            <label class="a-field a-field--half a-tk-half"><span>Endereço</span><input type="text" name="address" maxlength="200" value="${esc(ev.address)}" placeholder="Rua, número, bairro" autocomplete="off"></label>
+            <label class="a-field"><span>Link do mapa (opcional)</span><input type="text" name="maps_url" maxlength="600" value="${esc(ev.maps_url)}" placeholder="https://maps.app.goo.gl/…" autocomplete="off" inputmode="url"></label>
+          </section>
+
+          <section class="a-card a-form">
+            <h2 class="a-tk-h2 a-full">Vendas</h2>
+            <label class="a-field a-field--half a-tk-half"><span>Vender a partir de (opcional)</span><input class="a-input a-tk-date" type="datetime-local" name="sales_start" value="${esc(tkToInput(ev.sales_start))}"><small class="a-hint">Vazio: já pode vender assim que publicar.</small></label>
+            <label class="a-field a-field--half a-tk-half"><span>Vender até (opcional)</span><input class="a-input a-tk-date" type="datetime-local" name="sales_end" value="${esc(tkToInput(ev.sales_end))}"><small class="a-hint">Vazio: vende até o evento acabar.</small><small class="a-error a-tk-err" data-err="sales_end" hidden></small></label>
+            <div class="a-full"><label class="a-toggle"><input type="checkbox" name="active" ${ev.active ? 'checked' : ''}><span class="a-toggle__track"></span>Publicado: aparece em chamachurch.com.br/eventos</label>
+              <p class="a-hint a-tk-gap">Desligado, o evento fica como rascunho: só você vê, pelo botão “Ver prévia”.</p></div>
+          </section>
+
+          <div class="a-days__head"><h2>Ingressos</h2><span class="a-hint" data-types-count></span></div>
+          <div class="a-tk-types" data-types>${data.types.map(tkTypeHTML).join('')}</div>
+          <button type="button" class="btn btn--gray a-tk-add" data-type-add>${icon('a-plus')}Adicionar ingresso</button>
+
+          <div class="a-planed__foot">
+            <span class="a-hint" data-save-status></span>
+            ${id ? '<button type="button" class="a-linkbtn a-danger" data-del>Excluir evento</button>' : ''}
+            <button type="submit" class="btn btn--white">Salvar evento</button>
+          </div>
+        </form>`;
+      const form = main.querySelector('form');
+      const box = form.querySelector('[data-types]');
+      bindFormHelpers(form);
+      const status = form.querySelector('[data-save-status]');
+      const markDirty = () => { dirty = true; status.textContent = 'Alterações ainda não salvas.'; };
+      state.leaveGuard = () => !dirty || confirm('Sair sem salvar as alterações deste evento?');
+
+      const refresh = () => {
+        const s = tkSlug(form.elements.slug.value) || tkSlug(form.elements.title.value);
+        form.querySelector('[data-slug-view]').textContent = `chamachurch.com.br/eventos/?e=${s || '…'}`;
+        const blocks = [...box.querySelectorAll('[data-type]')];
+        blocks.forEach((b, i) => {
+          b.querySelector('[data-type-n]').textContent = `Ingresso ${i + 1}`;
+          b.querySelector('[data-type-act="up"]').disabled = i === 0;
+          b.querySelector('[data-type-act="down"]').disabled = i === blocks.length - 1;
+          b.classList.toggle('is-off', !b.querySelector('[data-f="active"]').checked);
+        });
+        form.querySelector('[data-types-count]').textContent = blocks.length ? `${blocks.length} ${blocks.length === 1 ? 'ingresso' : 'ingressos'}` : 'Nenhum ingresso ainda: clique em “Adicionar ingresso”.';
+      };
+      const clearErrors = () => form.querySelectorAll('.a-tk-err').forEach((x) => { x.hidden = true; x.textContent = ''; });
+      const fieldError = (name, msg) => {
+        const el = form.querySelector(`[data-err="${name}"]`);
+        if (el) { el.textContent = msg; el.hidden = false; }
+        toast(msg, true);
+        const input = form.elements[name];
+        input?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        input?.focus({ preventScroll: true });
+      };
+      const typeError = (i, field, msg) => {
+        const b = box.querySelectorAll('[data-type]')[i];
+        if (!b) { toast(msg, true); return; }
+        const el = b.querySelector('[data-type-err]');
+        el.textContent = msg;
+        el.hidden = false;
+        toast(`Ingresso ${i + 1}: ${msg}`, true);
+        b.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        b.querySelector(`[data-f="${field}"]`)?.focus({ preventScroll: true });
+      };
+      refresh();
+
+      form.addEventListener('input', () => { markDirty(); refresh(); });
+      form.addEventListener('change', () => { markDirty(); refresh(); });
+      form.querySelector('[data-type-add]').addEventListener('click', () => {
+        box.insertAdjacentHTML('beforeend', tkTypeHTML());
+        markDirty();
+        refresh();
+        const last = box.lastElementChild;
+        last.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        last.querySelector('[data-f="name"]').focus({ preventScroll: true });
+      });
+      box.addEventListener('click', (e) => {
+        const act = e.target.closest('[data-type-act]');
+        if (!act) return;
+        const b = act.closest('[data-type]');
+        if (act.dataset.typeAct === 'up' && b.previousElementSibling) b.previousElementSibling.before(b);
+        else if (act.dataset.typeAct === 'down' && b.nextElementSibling) b.nextElementSibling.after(b);
+        else if (act.dataset.typeAct === 'del') {
+          const name = b.querySelector('[data-f="name"]').value.trim() || 'este ingresso';
+          if (b.dataset.used) {
+            toast(`“${name}” já teve pedido, então não dá para tirar. Para parar de vender, é só desligar “À venda”.`, true);
+            return;
+          }
+          if (b.dataset.id && !confirm(`Tirar o ingresso “${name}”?\n\nEle some da página quando você salvar o evento.`)) return;
+          if (b.dataset.id) removed.push(b.dataset.id);
+          b.remove();
+        } else return;
+        markDirty();
+        refresh();
+      });
+      main.querySelector('[data-back]').addEventListener('click', back);
+      main.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => {
+        if (state.leaveGuard && !state.leaveGuard()) return;
+        state.leaveGuard = null;
+        if (b.dataset.go === 'orders') showTkOrders(id); else showTkDoor(id);
+      }));
+      form.querySelector('[data-del]')?.addEventListener('click', async () => {
+        if (await tkDeleteEvent({ id, title: ev.title })) { state.leaveGuard = null; showTickets(); }
+      });
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        clearErrors();
+        const f = form.elements;
+        const title = f.title.value.trim();
+        if (!title) { fieldError('title', 'Dê um nome ao evento.'); return; }
+        if (f.slug.value.trim() && tkSlug(f.slug.value).length < 2) { fieldError('slug', 'O endereço precisa ter pelo menos 2 letras ou números.'); return; }
+        const payload = {
+          id: id || null, title, slug: f.slug.value.trim(), summary: f.summary.value.trim(), description: f.description.value.trim(),
+          cover_url: f.cover_url.value.trim(),
+          starts_at: tkFromInput(f.starts_at.value), ends_at: tkFromInput(f.ends_at.value), when_text: f.when_text.value.trim(),
+          venue: f.venue.value.trim(), address: f.address.value.trim(), maps_url: f.maps_url.value.trim(),
+          sales_start: tkFromInput(f.sales_start.value), sales_end: tkFromInput(f.sales_end.value), active: f.active.checked, types: [],
+        };
+        if (payload.starts_at && payload.ends_at && payload.ends_at < payload.starts_at) { fieldError('ends_at', 'O fim do evento não pode ser antes do começo.'); return; }
+        if (payload.sales_start && payload.sales_end && payload.sales_end < payload.sales_start) { fieldError('sales_end', 'O fim das vendas não pode ser antes do começo das vendas.'); return; }
+        if (payload.maps_url && !/^https?:\/\//i.test(payload.maps_url)) { fieldError('maps_url', 'O link do mapa precisa começar com https://'); return; }
+        const blocks = [...box.querySelectorAll('[data-type]')];
+        for (let i = 0; i < blocks.length; i++) {
+          const b = blocks[i];
+          const val = (k) => b.querySelector(`[data-f="${k}"]`).value.trim();
+          const price = tkPrice(val('price'));
+          if (!val('name')) { typeError(i, 'name', 'Dê um nome ao ingresso.'); return; }
+          if (price == null) { typeError(i, 'price', 'Escreva o preço só com números, ex.: 50,00. Para ingresso gratuito, escreva 0.'); return; }
+          if (val('quantity') && !/^\d{1,7}$/.test(val('quantity'))) { typeError(i, 'quantity', 'A quantidade é um número inteiro. Deixe vazio se não tiver limite.'); return; }
+          if (!/^\d{1,2}$/.test(val('max')) || +val('max') < 1 || +val('max') > 50) { typeError(i, 'max', 'O máximo por pedido vai de 1 a 50.'); return; }
+          payload.types.push({ id: b.dataset.id || null, name: val('name'), description: val('description'), price_cents: price, quantity: val('quantity'), max_per_order: +val('max'), active: b.querySelector('[data-f="active"]').checked });
+        }
+        if (payload.active && !payload.types.some((t) => t.active) && !confirm('Este evento vai ficar publicado sem nenhum ingresso à venda: a página aparece, mas ninguém consegue comprar.\n\nSalvar assim mesmo?')) return;
+
+        const btn = form.querySelector('[type="submit"]');
+        btn.disabled = true;
+        btn.textContent = 'Salvando…';
+        const restore = () => { btn.disabled = false; btn.textContent = 'Salvar evento'; };
+        try {
+          const r = await tkRpc('admin_ticket_event_save', { p: payload });
+          if (!r?.ok) {
+            restore();
+            const T = { ingresso_nome: ['name', 'Dê um nome ao ingresso.'], ingresso_preco: ['price', 'Confira o preço (até R$ 100.000,00).'], ingresso_quantidade: ['quantity', 'Confira a quantidade (até 1.000.000).'], ingresso_limite: ['max', 'O máximo por pedido vai de 1 a 50.'] }[r?.error];
+            if (T) typeError(r.index || 0, T[0], T[1]);
+            else if (r?.error === 'titulo') fieldError('title', 'Dê um nome ao evento.');
+            else if (r?.error === 'slug') fieldError('slug', 'O endereço precisa ter pelo menos 2 letras ou números.');
+            else if (r?.error === 'slug_usado') fieldError('slug', 'Já existe outro evento com esse endereço. Escolha outro.');
+            else if (r?.error === 'datas') fieldError('ends_at', 'Confira as datas: o fim do evento não pode ser antes do começo.');
+            else if (r?.error === 'datas_venda') fieldError('sales_end', 'Confira as datas de venda: o fim não pode ser antes do começo.');
+            else if (r?.error === 'nao_encontrado') toast('Este evento não existe mais. Volte para a lista.', true);
+            else toast('Não foi possível salvar o evento.', true);
+            return;
+          }
+          // ingressos tirados da lista: apaga agora (o banco recusa se, nesse meio tempo, alguém comprou)
+          let kept = 0;
+          for (const tid of removed) {
+            const { error } = await sb.from('ticket_types').delete().eq('id', tid);
+            if (error) kept++;
+          }
+          dirty = false;
+          state.leaveGuard = null;
+          delete tk.details[r.id];
+          try {
+            const g = await tkRpc('admin_ticket_event_get', { p_id: r.id });
+            if (g?.ok) tk.details[r.id] = { event: g.event, types: g.types || [] };
+          } catch { /* sem a cópia nova, o editor busca de novo ao abrir */ }
+          if (!tkOn() || !form.isConnected) return;
+          toast(kept ? 'Evento salvo. Um ingresso não pôde ser tirado porque já teve pedido: desligue “À venda” nele.' : payload.active ? 'Evento salvo! Já está na página de eventos.' : 'Evento salvo como rascunho.', !!kept);
+          tkLoadEvents().catch(() => {});
+          showTkEditor(r.id);
+        } catch (err) {
+          toast(errMsg(err), true);
+          restore();
+        }
+      });
+    }
+
+    if (!id) {
+      render({ event: { title: '', slug: '', summary: '', description: '', cover_url: '', starts_at: null, ends_at: null, when_text: '', venue: '', address: '', maps_url: '', sales_start: null, sales_end: null, active: false }, types: [] });
+      main.querySelector('[name="title"]').focus();
+      return;
+    }
+    // evento já aberto antes: aparece na hora e confere por trás (só redesenha se nada foi mexido)
+    if (tk.details[id]) render(tk.details[id]);
+    else main.innerHTML = `${tkBackBtn('Eventos e ingressos')}<p class="a-loading">Carregando…</p>`;
+    main.querySelector('[data-back]')?.addEventListener('click', back);
+    try {
+      const r = await tkRpc('admin_ticket_event_get', { p_id: id });
+      if (!tkOn() || !main.isConnected) return;
+      if (!r?.ok) throw new Error('Este evento não existe mais.');
+      const fresh = { event: r.event, types: r.types || [] };
+      tk.details[id] = fresh;
+      if (!dirty && JSON.stringify(fresh) !== shown && mainEl().querySelector('.a-planed, .a-loading')) render(fresh);
+    } catch (err) {
+      if (!tkOn()) return;
+      if (shown) toast(errMsg(err), true);
+      else { main.innerHTML = `${tkBackBtn('Eventos e ingressos')}<div class="a-empty">${esc(errMsg(err))}</div>`; main.querySelector('[data-back]').addEventListener('click', back); }
+    }
+  }
+
+  /* ---------- pedidos de um evento ---------- */
+  function tkCsv(ev, orders) {
+    // célula que começa com = + - @ ganha um apóstrofo: o Excel não trata como fórmula
+    const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; return `"${s.replace(/"/g, '""')}"`; };
+    const head = ['Pedido', 'Situação', 'Feito em', 'Pago em', 'Comprador', 'E-mail', 'WhatsApp', 'Valor do pedido', 'Forma', 'Ingresso', 'Código do ingresso', 'Situação do ingresso', 'Entrou em', 'Anotação'];
+    const forma = { pagbank: 'Pix (PagBank)', gratis: 'Gratuito', manual: 'Confirmado à mão' };
+    const lines = [head.map(cell).join(';')];
+    orders.forEach((o) => {
+      const base = [o.code, TK_STATUS[o.status] || o.status, tkDate(o.created_at), tkDate(o.paid_at), o.buyer_name, o.buyer_email, tkPhone(o.buyer_phone), (o.total_cents / 100).toFixed(2).replace('.', ','), forma[o.gateway] || o.gateway];
+      const tix = o.tickets?.length ? o.tickets : [null];
+      tix.forEach((t) => lines.push([...base, t ? t.name : o.items.map((i) => `${i.quantity} x ${i.name}`).join(', '), t ? tkCode(t.code) : '',
+        t ? (t.status !== 'valido' || o.status !== 'pago' ? 'Cancelado' : t.checked_in_at ? 'Entrou' : 'Válido') : '', t ? tkDate(t.checked_in_at) : '', o.note].map(cell).join(';')));
+    });
+    const blob = new Blob([`\ufeff${lines.join('\r\n')}\r\n`], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `pedidos-${ev.slug || 'evento'}-${todayISO()}.csv`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+
+  async function showTkOrders(evId) {
+    closeTk();
+    tkHash('ingressos');
+    if (tk.filter.ev !== evId) tk.filter = { q: '', st: '', ev: evId };
+    const main = mainEl();
+    const evOf = () => (tk.events || []).find((x) => x.id === evId) || tk.details[evId]?.event || { id: evId, title: 'Evento', slug: '' };
+    main.innerHTML = `
+      ${tkBackBtn('Eventos e ingressos')}
+      ${headHTML(`Pedidos · ${evOf().title}`, 'Quem comprou, o que comprou e como está o pagamento. O Pix é confirmado sozinho; os botões servem para os casos fora do comum.', `<div class="a-head__btns"><button class="btn btn--gray" type="button" data-refresh>Atualizar</button><button class="btn btn--gray" type="button" data-door>Portaria</button><button class="btn btn--white" type="button" data-csv>Baixar planilha (CSV)</button></div>`)}
+      <div class="a-tk-sum" data-sum></div>
+      <div class="a-tk-filter">
+        <label class="a-field"><span>Procurar</span><input type="search" class="a-input" data-q value="${esc(tk.filter.q)}" placeholder="Nome, e-mail, código do pedido ou do ingresso" autocomplete="off"></label>
+        <label class="a-field"><span>Situação</span><select data-st>
+          <option value="">Todos os pedidos</option><option value="pago">Pagos</option><option value="aguardando">Aguardando o Pix</option><option value="expirado">Expirados (não pagaram)</option><option value="cancelado">Cancelados</option>
+        </select></label>
+      </div>
+      <p class="a-hint a-tk-count" data-count></p>
+      <div class="a-tk-orders" data-list><p class="a-loading">Carregando…</p></div>`;
+    const list = main.querySelector('[data-list]');
+    const q = main.querySelector('[data-q]');
+    const st = main.querySelector('[data-st]');
+    st.value = tk.filter.st;
+    main.querySelector('[data-back]').addEventListener('click', showTickets);
+    main.querySelector('[data-door]').addEventListener('click', () => showTkDoor(evId));
+
+    const filtered = () => {
+      const term = tkFold(q.value.trim());
+      const key = tkKey(q.value);
+      return (tk.orders[evId] || []).filter((o) => (!st.value || o.status === st.value)
+        && (!term || tkFold(`${o.buyer_name} ${o.buyer_email} ${o.code}`).includes(term) || (key.length >= 4 && (o.code.includes(key) || (o.tickets || []).some((t) => t.code.includes(key))))));
+    };
+    const draw = () => {
+      const all = tk.orders[evId] || [];
+      const paid = all.filter((o) => o.status === 'pago');
+      const tix = paid.flatMap((o) => o.tickets || []).filter((t) => t.status === 'valido');
+      const waiting = all.filter((o) => o.status === 'aguardando').length;
+      main.querySelector('[data-sum]').innerHTML = `
+        <div><b>${paid.length}</b><span>${paid.length === 1 ? 'pedido pago' : 'pedidos pagos'}</span></div>
+        <div><b>${tix.length}</b><span>${tix.length === 1 ? 'ingresso emitido' : 'ingressos emitidos'}</span></div>
+        <div><b>${esc(money(paid.reduce((s, o) => s + (o.total_cents || 0), 0)))}</b><span>arrecadado</span></div>
+        <div><b>${tix.filter((t) => t.checked_in_at).length}</b><span>já entraram</span></div>
+        <div><b>${waiting}</b><span>aguardando o Pix</span></div>`;
+      const rows = filtered();
+      main.querySelector('[data-count]').textContent = all.length ? `Mostrando ${rows.length} de ${all.length} ${all.length === 1 ? 'pedido' : 'pedidos'}. A planilha traz os pedidos que estão na lista.` : '';
+      if (!rows.length) {
+        list.innerHTML = `<div class="a-empty">${all.length ? 'Nenhum pedido com esse filtro.' : 'Nenhum pedido ainda. Assim que alguém comprar, aparece aqui.'}</div>`;
+        return;
+      }
+      list.innerHTML = rows.map((o) => {
+        const forma = o.gateway === 'gratis' ? 'Gratuito' : o.gateway === 'manual' ? 'Confirmado à mão' : `Pix (PagBank${o.gateway_env === 'sandbox' ? ', teste' : ''})`;
+        const wa = String(o.buyer_phone || '').replace(/\D/g, '');
+        // pedido que foi pago e depois cancelado: não oferece "Conferir pagamento" (o PagBank ainda diria "pago" e o pedido voltaria sozinho)
+        const undone = o.status === 'cancelado' && !!o.paid_at;
+        const acts = [
+          o.status !== 'pago' && o.gateway_order && !undone ? '<button class="btn btn--gray btn--sm" type="button" data-act="conferir">Conferir pagamento</button>' : '',
+          o.status !== 'pago' ? `<button class="btn btn--gray btn--sm" type="button" data-act="confirmar">${undone ? 'Desfazer cancelamento' : 'Confirmar à mão'}</button>` : '',
+          o.status === 'pago' ? '<button class="btn btn--gray btn--sm" type="button" data-act="reenviar">Reenviar e-mail</button>' : '',
+          o.status === 'pago' || o.status === 'aguardando' ? '<button class="a-linkbtn a-danger" type="button" data-act="cancelar">Cancelar pedido</button>' : '',
+        ].join('');
+        return `
+        <article class="a-tk-order" data-order="${esc(o.id)}">
+          <div class="a-tk-order__top">
+            <div class="a-tk-order__who">
+              <strong>${esc(o.buyer_name)}</strong>
+              <span>${esc(o.buyer_email)}${wa ? ` · <a href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener">${esc(tkPhone(o.buyer_phone))}</a>` : ''}${o.buyer_cpf ? ` · CPF ${esc(o.buyer_cpf)}` : ''}</span>
+            </div>
+            <div class="a-tk-order__val"><strong>${esc(o.total_cents ? money(o.total_cents) : 'Gratuito')}</strong><span class="a-badge${o.status === 'pago' ? ' a-tk-badge--on' : o.status === 'aguardando' ? ' a-badge--wait' : ''}">${esc(TK_STATUS[o.status] || o.status)}</span></div>
+          </div>
+          <p class="a-tk-order__meta">Pedido <b>${esc(o.code)}</b> · ${esc(tkDate(o.created_at))} · ${esc(o.items.map((i) => `${i.quantity}\u00a0×\u00a0${i.name}`).join(', '))} · ${esc(forma)}${o.status === 'pago' ? ` · ${o.email_sent ? 'e-mail enviado' : 'e-mail ainda não saiu'}` : ''}${o.status === 'aguardando' ? ` · reservado até ${esc(tkHour(o.expires_at))}` : ''}</p>
+          ${o.note ? `<p class="a-tk-order__meta">Anotação: ${esc(o.note)}</p>` : ''}
+          ${o.gateway_error && o.status !== 'pago' ? `<p class="a-error">O PagBank não gerou o Pix deste pedido. Resposta: ${esc(o.gateway_error)}</p>` : ''}
+          ${o.tickets?.length ? `<ul class="a-tk-tix">${o.tickets.map((t) => `
+            <li><a href="../eventos/ingresso/?c=${esc(t.code)}" target="_blank" rel="noopener">${esc(tkCode(t.code))}</a><span>${esc(t.name)}</span>${t.status !== 'valido' || o.status !== 'pago' ? '<em>Cancelado</em>' : t.checked_in_at ? `<em class="is-in">Entrou · ${esc(tkClock(t.checked_in_at))}</em>` : '<em>Ainda não entrou</em>'}</li>`).join('')}</ul>` : ''}
+          ${acts ? `<div class="a-tk-order__acts">${acts}</div>` : ''}
+        </article>`;
+      }).join('');
+    };
+    const load = async (quiet) => {
+      try {
+        await tkLoadOrders(evId);
+      } catch (err) {
+        if (!list.isConnected) return;
+        if (tk.orders[evId] || quiet) toast(errMsg(err), true);
+        else list.innerHTML = `<div class="a-empty">${esc(errMsg(err))}</div>`;
+        return;
+      }
+      if (tkOn() && list.isConnected) draw();
+    };
+    q.addEventListener('input', () => { tk.filter.q = q.value; draw(); });
+    st.addEventListener('change', () => { tk.filter.st = st.value; draw(); });
+    main.querySelector('[data-refresh]').addEventListener('click', async (e) => {
+      e.currentTarget.disabled = true;
+      await load(true);
+      if (e.currentTarget) e.currentTarget.disabled = false;
+      if (list.isConnected) toast('Lista atualizada.');
+    });
+    main.querySelector('[data-csv]').addEventListener('click', () => {
+      const rows = filtered();
+      if (!rows.length) { toast('Não há pedidos na lista para baixar.', true); return; }
+      tkCsv(evOf(), rows);
+    });
+    list.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-act]');
+      if (!b) return;
+      const o = (tk.orders[evId] || []).find((x) => x.id === b.closest('[data-order]').dataset.order);
+      if (!o) return;
+      const act = b.dataset.act;
+      let note = '';
+      if (act === 'confirmar') {
+        note = o.status === 'cancelado' && o.paid_at
+          ? prompt(`Desfazer o cancelamento do pedido de ${o.buyer_name}?\n\nO pedido volta a ficar pago, os ingressos voltam a valer na portaria e a pessoa recebe o e-mail de novo.\n\nEscreva uma anotação para lembrar depois:`, 'Cancelamento desfeito')
+          : prompt(`Confirmar à mão o pedido de ${o.buyer_name} (${o.total_cents ? money(o.total_cents) : 'gratuito'})?\n\nUse quando a pessoa pagou de outro jeito (dinheiro, Pix direto, cortesia). Os ingressos saem na hora e ela recebe o e-mail.\n\nEscreva uma anotação para lembrar depois:`, 'Pagou em dinheiro');
+        if (note === null) return;
+      } else if (act === 'cancelar') {
+        if (!confirm(`Cancelar o pedido ${o.code}, de ${o.buyer_name}?\n\nOs ingressos dele deixam de valer na portaria.${o.status === 'pago' && o.gateway === 'pagbank' ? '\n\nAtenção: aqui só o pedido é cancelado. A devolução do dinheiro é feita por você, no painel do PagBank.' : ''}`)) return;
+      }
+      const label = b.textContent;
+      b.disabled = true;
+      b.textContent = 'Um instante…';
+      try {
+        const r = await tkRpc('admin_ticket_order_action', { p_order: o.id, p_action: act, p_note: note });
+        // o pedido não segura mais os ingressos (cancelado ou fora do prazo) e a quantidade acabou: o banco não vende além
+        // (aviso que fica na tela até a pessoa fechar: é comprido demais para o aviso que some sozinho)
+        if (r?.error === 'esgotado') {
+          if (b.isConnected) { b.disabled = false; b.textContent = label; }
+          alert(`Não dá para confirmar este pedido.\n\nEle tem ${r.wanted} de “${r.type_name}” e ${r.left === 0 ? 'não sobrou nenhum' : r.left === 1 ? 'só sobrou 1' : `só sobraram ${r.left}`} (os outros já foram vendidos).\n\nPara confirmar mesmo assim, aumente a quantidade desse ingresso em “Editar” no evento e confirme de novo.`);
+          return;
+        }
+        if (!r?.ok) throw new Error({ envio: 'O e-mail não saiu agora. Tente de novo em instantes.', nao_pago: 'Este pedido não está pago.', nao_encontrado: 'Este pedido não existe mais.' }[r?.error] || 'Não foi possível fazer isso agora.');
+        toast(act === 'conferir' ? (r.status === 'pago' ? 'Pagamento confirmado pelo PagBank! Os ingressos foram emitidos.' : `O PagBank ainda não recebeu esse pagamento. Situação: ${TK_STATUS[r.status] || r.status}.`)
+          : act === 'confirmar' ? 'Pedido confirmado. Os ingressos foram emitidos e enviados por e-mail.'
+            : act === 'cancelar' ? 'Pedido cancelado.' : 'E-mail enviado de novo.', act === 'conferir' && r.status !== 'pago');
+        await load(true);
+        tkLoadEvents().catch(() => {});
+      } catch (err) {
+        toast(errMsg(err), true);
+        if (b.isConnected) { b.disabled = false; b.textContent = label; }
+      }
+    });
+    if (tk.orders[evId]) draw();
+    if (!tk.events) tkLoadEvents().then(() => { const h = main.querySelector('.a-head h1'); if (h && tkOn()) h.textContent = `Pedidos · ${evOf().title}`; }).catch(() => {});
+    await load(false);
+  }
+
+  /* ---------- portaria: ler o QR code na entrada ---------- */
+  let tkDetector;                                    // leitor do próprio navegador (undefined = ainda não tentou; null = não tem)
+  let tkJsqr = null;                                 // leitor reserva (jsQR), baixado só quando precisa
+  const tkCanvas = document.createElement('canvas');
+  function tkLoadJsqr() {
+    tkJsqr = tkJsqr || new Promise((resolve, reject) => {
+      if (window.jsQR) { resolve(window.jsQR); return; }
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';
+      s.integrity = 'sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx';
+      s.crossOrigin = 'anonymous';
+      s.onload = () => (window.jsQR ? resolve(window.jsQR) : reject(new Error('leitor')));
+      s.onerror = () => { tkJsqr = null; s.remove(); reject(new Error('leitor')); };
+      document.head.append(s);
+    });
+    return tkJsqr;
+  }
+  // lê um quadro (o vídeo da câmera, uma imagem ou um canvas) e devolve o que está escrito no QR code, ou ''
+  async function tkReadFrame(src) {
+    const w0 = src.videoWidth || src.naturalWidth || src.width;
+    const h0 = src.videoHeight || src.naturalHeight || src.height;
+    if (!w0 || !h0) return '';
+    if (tkDetector === undefined) {
+      tkDetector = null;
+      try {
+        if ('BarcodeDetector' in window && (await window.BarcodeDetector.getSupportedFormats()).includes('qr_code')) tkDetector = new window.BarcodeDetector({ formats: ['qr_code'] });
+      } catch { /* fica com o leitor reserva */ }
+    }
+    if (tkDetector) {
+      try { return (await tkDetector.detect(src))[0]?.rawValue || ''; } catch { tkDetector = null; }
+    }
+    const jsQR = await tkLoadJsqr();
+    const k = Math.min(1, 900 / Math.max(w0, h0));
+    const w = Math.max(1, Math.round(w0 * k));
+    const h = Math.max(1, Math.round(h0 * k));
+    tkCanvas.width = w;
+    tkCanvas.height = h;
+    const ctx = tkCanvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(src, 0, 0, w, h);
+    return jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' })?.data || '';
+  }
+
+  async function showTkDoor(evId) {
+    closeTk();
+    tkHash('portaria');
+    const main = mainEl();
+
+    // sem evento escolhido: mostra os eventos para escolher (se só tem um, já abre)
+    if (!evId) {
+      const pick = () => (tk.events || []).filter((e) => e.active || e.sold > 0);
+      const drawPick = () => {
+        const rows = pick();
+        main.innerHTML = `
+          ${tkBackBtn('Eventos e ingressos')}
+          ${headHTML('Portaria', 'Escolha o evento para começar a ler os ingressos na entrada.')}
+          <div class="a-list a-tk-list" data-list>${rows.length ? rows.map((e) => `
+            <div class="a-item a-tk-ev">
+              <div class="a-thumb">${e.cover_url ? `<img src="${esc(e.cover_url)}" alt=""${photoStyle(e.cover_url)}>` : 'Sem capa'}</div>
+              <div class="a-item__text"><strong>${esc(e.title)}</strong><span>${esc([tkWhen(e), e.venue].filter(Boolean).join(' · '))}</span>
+                <div class="a-tk-nums"><span><b>${e.checked_in} de ${e.sold}</b> já entraram</span></div></div>
+              <div class="a-item__actions"><button class="btn btn--white btn--sm" type="button" data-id="${esc(e.id)}">Abrir portaria</button></div>
+            </div>`).join('') : `<div class="a-empty">${tk.events ? 'Nenhum evento publicado ainda.' : 'Carregando…'}</div>`}</div>`;
+        main.querySelector('[data-back]').addEventListener('click', showTickets);
+        main.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => showTkDoor(b.dataset.id)));
+      };
+      if (tk.events && pick().length === 1) { showTkDoor(pick()[0].id); return; }
+      drawPick();
+      try { await tkLoadEvents(); } catch (err) { toast(errMsg(err), true); return; }
+      if (!tkOn() || !main.querySelector('.a-tk-list')) return;
+      if (pick().length === 1) showTkDoor(pick()[0].id); else drawPick();
+      return;
+    }
+
+    const evOf = () => (tk.events || []).find((x) => x.id === evId) || tk.details[evId]?.event || { id: evId, title: 'Evento', sold: 0, checked_in: 0 };
+    main.innerHTML = `
+      ${tkBackBtn('Eventos e ingressos')}
+      <div class="a-tk-doorhead">${headHTML(`Portaria · ${evOf().title}`, 'Aponte a câmera para o QR code do ingresso (na tela do celular ou no papel). Também dá para digitar o código ou procurar pelo nome.', (tk.events || []).filter((e) => e.active || e.sold > 0).length > 1 ? '<button class="btn btn--gray" type="button" data-other>Trocar de evento</button>' : '')}</div>
+      <div class="a-tk-door">
+        <div class="a-tk-door__main">
+          <div class="a-tk-result" data-result role="status" aria-live="assertive"></div>
+          <div class="a-tk-cam" data-cam>
+            <video playsinline muted hidden></video>
+            <div class="a-tk-cam__off" data-cam-off>
+              <p data-cam-msg>A câmera está desligada.</p>
+              <button class="btn btn--white" type="button" data-cam-on>Ligar a câmera</button>
+            </div>
+            <span class="a-tk-cam__aim" hidden></span>
+            <button class="a-tk-cam__stop" type="button" data-cam-stop hidden>Desligar a câmera</button>
+          </div>
+        </div>
+        <div class="a-tk-door__side">
+          <p class="a-tk-door__count" data-count></p>
+          <form class="a-tk-codeform" data-code-form novalidate>
+            <label class="a-field"><span>Código do ingresso</span><input type="text" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH-JKLM" enterkeyhint="go"></label>
+            <button class="btn btn--white" type="submit">Dar entrada</button>
+            <small class="a-hint">Leitor de mão (USB ou Bluetooth): clique no campo e é só bipar.</small>
+          </form>
+          <div class="a-tk-search">
+            <label class="a-field"><span>Procurar pelo nome</span><input type="search" class="a-input" data-q placeholder="Nome, e-mail ou código" autocomplete="off"></label>
+            <div class="a-tk-people" data-people><p class="a-hint">Para quem está sem o celular: digite o nome e toque em “Dar entrada”.</p></div>
+          </div>
+        </div>
+      </div>`;
+    const result = main.querySelector('[data-result]');
+    const video = main.querySelector('video');
+    const camBox = main.querySelector('[data-cam]');
+    const camOff = main.querySelector('[data-cam-off]');
+    const camMsg = main.querySelector('[data-cam-msg]');
+    const camStop = main.querySelector('[data-cam-stop]');
+    const aim = main.querySelector('.a-tk-cam__aim');
+    const codeForm = main.querySelector('[data-code-form]');
+    const q = main.querySelector('[data-q]');
+    const peopleBox = main.querySelector('[data-people]');
+    const fine = window.matchMedia?.('(pointer: fine)').matches;
+
+    let alive = true;       // esta tela ainda está aberta
+    let busy = false;       // esperando a resposta do banco
+    let stream = null;
+    let wanted = false;     // a pessoa ligou a câmera (para religar ao voltar para a página)
+    let scanTimer = null;
+    let pauseUntil = 0;
+    let lastKey = '';
+    let lastAt = 0;
+    let lastOk = null;      // última entrada liberada (para o "Desfazer")
+    let wake = null;
+    let actx = null;
+    let idleTimer = null;
+
+    function beep(ok) {
+      try {
+        actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+        if (actx.state === 'suspended') actx.resume();
+        (ok ? [[880, 0, 0.14]] : [[196, 0, 0.17], [196, 0.26, 0.17]]).forEach(([freq, at, dur]) => {
+          const o = actx.createOscillator();
+          const g = actx.createGain();
+          o.type = ok ? 'sine' : 'square';
+          o.frequency.value = freq;
+          g.gain.setValueAtTime(0.0001, actx.currentTime + at);
+          g.gain.exponentialRampToValueAtTime(ok ? 0.5 : 0.22, actx.currentTime + at + 0.012);
+          g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + at + dur);
+          o.connect(g);
+          g.connect(actx.destination);
+          o.start(actx.currentTime + at);
+          o.stop(actx.currentTime + at + dur + 0.03);
+        });
+      } catch { /* sem som neste aparelho */ }
+      try { navigator.vibrate?.(ok ? 90 : [140, 90, 140]); } catch { /* sem vibração */ }
+    }
+
+    // O contador e a busca por nome vêm de uma consulta leve do banco (admin_ticket_door): só os números e, quando
+    // a pessoa escreve um nome, até 40 ingressos. A portaria não baixa a lista de pedidos: são vários celulares,
+    // na rede do evento, perguntando a cada poucos segundos.
+    tk.door = tk.door || {};
+    const door = tk.door[evId] = tk.door[evId] || { total: null, inside: null };
+    let people = [];        // ingressos achados pela busca que está escrita
+    let more = 0;           // quantos achados ficaram de fora (a busca devolve 40)
+    let found = '';         // a busca a que "people" responde
+    let asked = 0;          // número do último pedido de busca (resposta atrasada não passa por cima da nova)
+    let searching = false;
+    let qTimer = null;
+    const HINT = '<p class="a-hint">Para quem está sem o celular: digite o nome e toque em “Dar entrada”.</p>';
+    const drawCount = () => {
+      const e = evOf();
+      const total = door.total ?? e.sold ?? 0;
+      const inside = door.inside ?? e.checked_in ?? 0;
+      main.querySelector('[data-count]').innerHTML = `<b>${inside} de ${total}</b> já entraram`;
+    };
+    const drawPeople = () => {
+      const term = q.value.trim();
+      if (term.length < 2) { peopleBox.innerHTML = term ? '<p class="a-hint">Escreva pelo menos 2 letras.</p>' : HINT; return; }
+      if (found !== term) { peopleBox.innerHTML = '<p class="a-hint">Procurando…</p>'; return; }
+      if (!people.length) { peopleBox.innerHTML = '<p class="a-hint">Ninguém com esse nome tem ingresso pago neste evento.</p>'; return; }
+      peopleBox.innerHTML = people.map((t) => `
+        <div class="a-tk-person${t.checked_in_at ? ' is-in' : ''}">
+          <div><strong>${esc(t.buyer_name)}</strong><span>${esc(t.name)} · ${esc(tkCode(t.code))}${t.checked_in_at ? ` · entrou ${esc(tkClock(t.checked_in_at))}` : ''}</span></div>
+          ${t.checked_in_at ? `<button class="a-linkbtn" type="button" data-undo="${esc(t.code)}">Desfazer</button>` : `<button class="btn btn--white btn--sm" type="button" data-enter="${esc(t.code)}">Dar entrada</button>`}
+        </div>`).join('') + (more > 0 ? `<p class="a-hint">Mostrando 40 de ${people.length + more}. Escreva mais do nome.</p>` : '');
+    };
+    // pergunta ao banco: o contador sempre; a lista, se há uma busca escrita
+    const loadDoor = async () => {
+      const term = q.value.trim();
+      const mine = ++asked;
+      searching = true;
+      try {
+        const r = await tkRpc('admin_ticket_door', { p_event: evId, p_q: term.length >= 2 ? term : '' });
+        if (!alive || mine !== asked || !r?.ok) return;
+        door.total = r.total;
+        door.inside = r.checked_in;
+        const e = (tk.events || []).find((x) => x.id === evId);
+        if (e) { e.checked_in = r.checked_in; e.sold = Math.max(e.sold || 0, r.total); }
+        people = term.length >= 2 ? (r.people || []) : [];
+        more = term.length >= 2 ? (r.more || 0) : 0;
+        found = term;
+        drawCount();
+        drawPeople();
+      } catch (err) {
+        if (alive && mine === asked && term.length >= 2 && found !== term) peopleBox.innerHTML = `<p class="a-hint">${esc(errMsg(err))} A busca tenta de novo sozinha.</p>`;
+      } finally {
+        if (mine === asked) searching = false;
+      }
+    };
+    // guarda na tela o que o banco acabou de responder: o ingresso (na lista da busca) e o contador, que vem
+    // junto em cada resposta da portaria
+    const patchLocal = (t, count) => {
+      if (t) people.forEach((x) => { if (x.code === t.code) x.checked_in_at = t.checked_in_at; });
+      if (count && Number.isFinite(+count.total)) {
+        door.total = +count.total;
+        door.inside = +count.checked_in;
+        const e = (tk.events || []).find((x) => x.id === evId);
+        if (e) e.checked_in = door.inside;
+      }
+      drawCount();
+      drawPeople();
+    };
+
+    function showIdle() {
+      clearTimeout(idleTimer);
+      result.className = 'a-tk-result';
+      result.innerHTML = '<p class="a-tk-result__title">Pronto para ler</p><p class="a-tk-result__sub">O resultado de cada ingresso aparece aqui.</p>';
+    }
+    function showResult(r) {
+      clearTimeout(idleTimer);
+      const t = r?.ticket;
+      const ok = !!r?.ok;
+      const titles = { ja_entrou: 'Já entrou', cancelado: 'Ingresso cancelado', outro_evento: 'Ingresso de outro evento', nao_encontrado: 'Ingresso não encontrado', rede: 'Não deu para conferir' };
+      const subs = {
+        ja_entrou: t?.checked_in_at ? `Este ingresso já foi usado ${tkClock(t.checked_in_at).includes('às') ? 'em' : 'às'} ${tkClock(t.checked_in_at)}${t.checked_in_by ? `, marcado por ${t.checked_in_by}` : ''}.` : 'Este ingresso já foi usado.',
+        cancelado: 'O pedido deste ingresso foi cancelado. Ele não vale para entrar.',
+        outro_evento: t?.event_title ? `Este ingresso é de “${t.event_title}”.` : 'Este ingresso é de outro evento.',
+        nao_encontrado: 'Confira o código, ou peça para a pessoa abrir o ingresso de novo.',
+        rede: r?.msg || 'Sem conexão com o servidor. Tente de novo.',
+      };
+      result.className = `a-tk-result ${ok ? 'is-ok' : r?.error === 'rede' ? 'is-warn' : 'is-bad'}`;
+      result.innerHTML = `
+        <p class="a-tk-result__title">${ok ? 'Entrada liberada' : esc(titles[r?.error] || 'Não liberado')}</p>
+        ${t ? `<p class="a-tk-result__name">${esc(t.buyer_name)}</p><p class="a-tk-result__type">Ingresso: ${esc(t.name)}${t.total > 1 ? ` (${t.seq} de ${t.total} do pedido)` : ''}</p>` : ''}
+        ${ok ? '' : `<p class="a-tk-result__sub">${esc(subs[r?.error] || '')}</p>`}
+        ${t ? `<p class="a-tk-result__code">${esc(tkCode(t.code))}</p>` : ''}
+        ${ok ? '<button class="a-tk-result__undo" type="button" data-undo-last>Desfazer esta entrada</button>' : ''}`;
+      beep(ok);
+      // depois de alguns segundos o resultado fica apagado: quem está na porta vê que ele é da pessoa anterior
+      idleTimer = setTimeout(() => { if (alive) result.classList.add('is-old'); }, 7000);
+      if (ok) lastOk = t;
+      if (t) patchLocal(r.error === 'outro_evento' ? null : t, r.door);
+    }
+
+    async function enter(raw) {
+      if (busy || !alive) return;
+      const key = tkKey(raw);
+      if (key.length < 6) { showResult({ ok: false, error: 'nao_encontrado' }); return; }
+      busy = true;
+      try {
+        showResult(await tkRpc('admin_ticket_checkin', { p_code: raw, p_action: 'entrar', p_event: evId }));
+      } catch (err) {
+        showResult({ ok: false, error: 'rede', msg: errMsg(err) });
+        lastKey = '';       // falhou a rede: o mesmo ingresso pode ser lido de novo na hora
+      } finally {
+        busy = false;
+        pauseUntil = Date.now() + 1400;
+      }
+    }
+    async function undo(code) {
+      if (busy || !alive) return;
+      busy = true;
+      try {
+        const r = await tkRpc('admin_ticket_checkin', { p_code: code, p_action: 'desfazer', p_event: evId });
+        if (!r?.ok) throw new Error('Não foi possível desfazer.');
+        patchLocal(r.ticket, r.door);
+        if (lastOk?.code === code) { lastOk = null; showIdle(); }
+        lastKey = '';
+        toast('Entrada desfeita.');
+      } catch (err) {
+        toast(errMsg(err), true);
+      } finally {
+        busy = false;
+      }
+    }
+
+    // ----- câmera -----
+    function camDown() {
+      clearTimeout(scanTimer);
+      if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+      video.srcObject = null;
+      video.hidden = true;
+      aim.hidden = true;
+      camOff.hidden = false;
+      camStop.hidden = true;
+      camBox.classList.remove('is-on');
+      try { wake?.release?.(); } catch { /* ignora */ }
+      wake = null;
+    }
+    async function scan() {
+      if (!stream || !alive) return;
+      if (!busy && video.readyState >= 2 && Date.now() > pauseUntil) {
+        let text = '';
+        try {
+          text = await tkReadFrame(video);
+        } catch {
+          camDown();
+          wanted = false;
+          camMsg.textContent = 'O leitor de QR code não carregou (confira a internet). Digite o código do ingresso ou tente ligar a câmera de novo.';
+          return;
+        }
+        if (text && stream && alive) {
+          const key = tkKey(text);
+          // o mesmo ingresso parado na frente da câmera não é bipado de novo por 5 segundos
+          if (key !== lastKey || Date.now() - lastAt > 5000) {
+            lastKey = key;
+            lastAt = Date.now();
+            await enter(text);
+          } else {
+            lastAt = Date.now();
+          }
+        }
+      }
+      scanTimer = setTimeout(scan, 170);
+    }
+    async function camUp() {
+      if (stream || !alive) return;
+      if (!navigator.mediaDevices?.getUserMedia) { camMsg.textContent = 'Este navegador não deixa usar a câmera aqui. Digite o código do ingresso ou procure pelo nome.'; return; }
+      camMsg.textContent = 'Ligando a câmera…';
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+        if (!alive || !wanted) { s.getTracks().forEach((t) => t.stop()); return; }
+        stream = s;
+        video.srcObject = s;
+        video.hidden = false;
+        aim.hidden = false;
+        camOff.hidden = true;
+        camStop.hidden = false;
+        camBox.classList.add('is-on');
+        await video.play().catch(() => {});
+        try { wake = await navigator.wakeLock?.request?.('screen'); } catch { /* a tela pode apagar: tudo bem */ }
+        scan();
+      } catch (err) {
+        wanted = false;
+        camDown();
+        camMsg.textContent = /NotAllowed|Permission|denied/i.test(`${err?.name} ${err?.message}`)
+          ? 'A câmera está bloqueada para este site. Libere a câmera nas permissões do navegador e toque em “Ligar a câmera”. Enquanto isso, dá para digitar o código.'
+          : 'Não achei uma câmera neste aparelho. Digite o código do ingresso ou procure pelo nome.';
+      }
+    }
+    const onVisible = () => {
+      if (document.hidden) { camDown(); return; }
+      if (wanted && alive) camUp();
+      sync();       // voltou para a página: confere o contador na hora
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    main.querySelector('[data-cam-on]').addEventListener('click', () => { wanted = true; beepWake(); camUp(); });
+    camStop.addEventListener('click', () => { wanted = false; camDown(); camMsg.textContent = 'A câmera está desligada.'; });
+    // os navegadores só deixam tocar som depois de um toque da pessoa: aproveita o primeiro
+    function beepWake() { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch { /* sem som */ } }
+
+    codeForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      beepWake();
+      const input = codeForm.elements.code;
+      const raw = input.value.trim();
+      if (!raw) { input.focus(); return; }
+      input.value = '';
+      lastKey = tkKey(raw);
+      lastAt = Date.now();
+      await enter(raw);
+      if (fine) input.focus();
+    });
+    q.addEventListener('input', () => {
+      clearTimeout(qTimer);
+      drawPeople();
+      if (q.value.trim().length >= 2) qTimer = setTimeout(loadDoor, 250);
+    });
+    peopleBox.addEventListener('click', (e) => {
+      const en = e.target.closest('[data-enter]');
+      const un = e.target.closest('[data-undo]');
+      beepWake();
+      if (en) enter(en.dataset.enter);
+      else if (un) undo(un.dataset.undo);
+    });
+    result.addEventListener('click', (e) => { if (e.target.closest('[data-undo-last]') && lastOk) undo(lastOk.code); });
+    main.querySelector('[data-back]').addEventListener('click', showTickets);
+    main.querySelector('[data-other]')?.addEventListener('click', () => { closeTk(); tk.stop = null; showTkDoorPick(); });
+
+    // o contador (e a busca que estiver escrita) são conferidos de novo a cada 20 segundos: outra pessoa pode
+    // estar bipando em outra porta
+    const sync = () => { if (alive && !busy && !searching && !document.hidden) loadDoor(); };
+    const syncTimer = setInterval(sync, 20000);
+
+    tk.stop = () => {
+      alive = false;
+      wanted = false;
+      clearInterval(syncTimer);
+      clearTimeout(idleTimer);
+      clearTimeout(qTimer);
+      document.removeEventListener('visibilitychange', onVisible);
+      camDown();
+      try { actx?.close?.(); } catch { /* ignora */ }
+    };
+
+    showIdle();
+    drawCount();
+    if (fine) codeForm.elements.code.focus();
+    sync();
+    // abriu a portaria direto, sem passar pela lista: busca o nome do evento para o título
+    if (!tk.events) tkLoadEvents().then(() => { const h = main.querySelector('.a-head h1'); if (h && alive) h.textContent = `Portaria · ${evOf().title}`; drawCount(); }).catch(() => {});
+  }
+  // escolher outro evento na portaria (mesmo quando só um está publicado, mostra a lista)
+  function showTkDoorPick() {
+    closeTk();
+    tkHash('portaria');
+    const main = mainEl();
+    const rows = (tk.events || []).filter((e) => e.active || e.sold > 0);
+    main.innerHTML = `
+      ${tkBackBtn('Eventos e ingressos')}
+      ${headHTML('Portaria', 'Escolha o evento para começar a ler os ingressos na entrada.')}
+      <div class="a-list a-tk-list">${rows.map((e) => `
+        <div class="a-item a-tk-ev">
+          <div class="a-thumb">${e.cover_url ? `<img src="${esc(e.cover_url)}" alt=""${photoStyle(e.cover_url)}>` : 'Sem capa'}</div>
+          <div class="a-item__text"><strong>${esc(e.title)}</strong><span>${esc([tkWhen(e), e.venue].filter(Boolean).join(' · '))}</span>
+            <div class="a-tk-nums"><span><b>${e.checked_in} de ${e.sold}</b> já entraram</span></div></div>
+          <div class="a-item__actions"><button class="btn btn--white btn--sm" type="button" data-id="${esc(e.id)}">Abrir portaria</button></div>
+        </div>`).join('') || '<div class="a-empty">Nenhum evento publicado ainda.</div>'}</div>`;
+    main.querySelector('[data-back]').addEventListener('click', showTickets);
+    main.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => showTkDoor(b.dataset.id)));
+  }
+
+  /* ---------- pagamento (PagBank) ---------- */
+  async function showTkPay() {
+    closeTk();
+    tkHash('ingressos');
+    const main = mainEl();
+    const hook = `${CFG.supabaseUrl}/rest/v1/rpc/ticket_pagbank_webhook?apikey=${CFG.supabaseKey}`;
+    let dirty = false;
+
+    function render(g) {
+      dirty = false;
+      const tokenHint = (has) => (has ? '<span class="a-tk-yes">Já guardado.</span> Para trocar, cole o token novo aqui.' : '<span class="a-tk-no">Falta guardar.</span> Cole o token aqui.');
+      main.innerHTML = `
+        ${tkBackBtn('Eventos e ingressos')}
+        ${headHTML('Pagamento (PagBank)', 'Os ingressos são pagos por Pix, pelo PagBank (PagSeguro). Aqui você escolhe o ambiente, guarda o token da conta e define quanto tempo a pessoa tem para pagar.')}
+        <form class="a-planed" novalidate>
+          <section class="a-card a-gred">
+            <div class="a-field"><span id="tk-amb">Ambiente</span>
+              <div class="a-tk-env" role="radiogroup" aria-labelledby="tk-amb">
+                <label class="a-tk-env__opt"><input type="radio" name="env" value="sandbox" ${g.env !== 'producao' ? 'checked' : ''}><span><strong>Teste</strong><small>Para experimentar sem dinheiro de verdade. O Pix gerado é de mentira: ninguém paga nada.</small></span></label>
+                <label class="a-tk-env__opt"><input type="radio" name="env" value="producao" ${g.env === 'producao' ? 'checked' : ''}><span><strong>Produção</strong><small>Para vender de verdade. O dinheiro dos ingressos cai na conta do PagBank da igreja.</small></span></label>
+              </div>
+            </div>
+            <label class="a-field"><span>Token de teste</span><input type="text" name="token_sandbox" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="Cole aqui o token do ambiente de teste">
+              <small class="a-hint">${tokenHint(g.has_sandbox)}</small></label>
+            <label class="a-field"><span>Token de produção</span><input type="text" name="token_producao" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="Cole aqui o token da conta de verdade">
+              <small class="a-hint">${tokenHint(g.has_producao)}</small></label>
+            <p class="a-hint">O token fica guardado no cofre do banco e nunca mais aparece em nenhuma tela: nem aqui, nem no site.</p>
+            <label class="a-field a-tk-short"><span>Prazo para pagar o Pix (em minutos)</span><input type="text" inputmode="numeric" name="pix_minutes" value="${esc(g.pix_minutes || 30)}" autocomplete="off">
+              <small class="a-hint">De 10 a 1440 (1 dia). Enquanto o prazo corre, os ingressos do pedido ficam reservados para a pessoa.</small></label>
+            <div class="a-tk-test" data-test hidden></div>
+          </section>
+
+          <section class="a-card a-tk-how">
+            <h2 class="a-tk-h2">Onde pegar o token</h2>
+            <ol>
+              <li><strong>Produção:</strong> entre na conta do PagBank da igreja (pagbank.com.br) e vá em <strong>Vendas → Integrações → Gerar Token</strong>. Copie o token inteiro e cole no campo “Token de produção”.</li>
+              <li><strong>Teste:</strong> entre em <strong>portaldev.pagbank.com.br</strong> com a mesma conta, abra a área de testes (sandbox) e copie o token de teste.</li>
+              <li>Clique em <strong>Salvar</strong> e depois em <strong>Testar token</strong>: o painel pergunta ao PagBank se o token vale.</li>
+            </ol>
+            <p class="a-hint">Faça uma compra de teste no ambiente “Teste” antes de mudar para “Produção”.</p>
+          </section>
+
+          <section class="a-card a-tk-how">
+            <h2 class="a-tk-h2">Como o site fica sabendo que o Pix foi pago</h2>
+            <p class="a-tk-line"><span class="${g.cron ? 'a-tk-yes' : 'a-tk-no'}">${g.cron ? 'Ligada.' : 'Desligada.'}</span> Conferência de minuto em minuto: o banco pergunta ao PagBank pelos pedidos em aberto, mesmo com a página do comprador fechada.${g.cron ? '' : ' Para ligar: no Supabase, em Database → Extensions, ligue “pg_cron” e rode de novo o arquivo supabase/eventos.sql. Sem ela, o pagamento ainda é confirmado pela página do comprador e pelo aviso do PagBank.'}</p>
+            <div class="a-field"><span>Endereço de aviso do PagBank</span><code class="a-tk-hook">${esc(hook)}</code>
+              <small class="a-hint">Preenchido sozinho e salvo junto: vai em cada cobrança, e é por ele que o PagBank avisa o site na hora em que o Pix cai. O site nunca confia só no aviso: sempre pergunta ao PagBank antes de confirmar.</small></div>
+          </section>
+
+          <div class="a-planed__foot">
+            <span class="a-hint" data-save-status></span>
+            <button type="button" class="btn btn--gray" data-test-btn>Testar token</button>
+            <button type="submit" class="btn btn--white">Salvar</button>
+          </div>
+        </form>`;
+      const form = main.querySelector('form');
+      const status = form.querySelector('[data-save-status]');
+      const testBox = form.querySelector('[data-test]');
+      const markDirty = () => { dirty = true; status.textContent = 'Alterações ainda não salvas.'; };
+      state.leaveGuard = () => !dirty || confirm('Sair sem salvar as alterações do pagamento?');
+      form.addEventListener('input', markDirty);
+      form.addEventListener('change', markDirty);
+      main.querySelector('[data-back]').addEventListener('click', () => {
+        if (state.leaveGuard && !state.leaveGuard()) return;
+        state.leaveGuard = null;
+        showTickets();
+      });
+
+      async function save() {
+        const f = form.elements;
+        const env = f.env.value === 'producao' ? 'producao' : 'sandbox';
+        const mins = f.pix_minutes.value.trim();
+        if (!/^\d{2,4}$/.test(mins) || +mins < 10 || +mins > 1440) { toast('O prazo do Pix vai de 10 a 1440 minutos.', true); f.pix_minutes.focus(); return null; }
+        const payload = { env, pix_minutes: +mins, notify_url: /^https:\/\//.test(hook) ? hook : '', token_sandbox: f.token_sandbox.value.trim(), token_producao: f.token_producao.value.trim() };
+        const r = await tkRpc('admin_ticket_gateway_save', { p: payload });
+        if (!r?.ok) {
+          toast({ token: 'O token parece incompleto: ele tem pelo menos 20 letras e números, sem espaços. Copie de novo, inteiro.', prazo: 'O prazo do Pix vai de 10 a 1440 minutos.', ambiente: 'Escolha o ambiente: Teste ou Produção.', aviso: 'O endereço de aviso não foi aceito.' }[r?.error] || 'Não foi possível salvar.', true);
+          return null;
+        }
+        const fresh = await tkLoadGateway();
+        dirty = false;
+        state.leaveGuard = null;
+        return fresh;
+      }
+      const showTest = (cls, text) => { testBox.hidden = false; testBox.className = `a-tk-test ${cls}`; testBox.textContent = text; };
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = form.querySelector('[type="submit"]');
+        btn.disabled = true;
+        btn.textContent = 'Salvando…';
+        try {
+          const fresh = await save();
+          if (fresh) {
+            const has = fresh.env === 'producao' ? fresh.has_producao : fresh.has_sandbox;
+            render(fresh);
+            toast(has ? 'Pagamento salvo.' : `Salvo, mas falta o token de ${fresh.env === 'producao' ? 'produção' : 'teste'}: sem ele o Pix não é gerado.`, !has);
+            return;
+          }
+        } catch (err) {
+          toast(errMsg(err), true);
+        }
+        if (btn.isConnected) { btn.disabled = false; btn.textContent = 'Salvar'; }
+      });
+      form.querySelector('[data-test-btn]').addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        btn.textContent = 'Testando…';
+        try {
+          // com alteração ainda não salva (token colado, ambiente trocado), salva antes: o teste usa o que está guardado
+          if (dirty && !(await save())) return;
+          const r = await tkRpc('admin_ticket_gateway_test');
+          const amb = r?.env === 'producao' ? 'produção' : 'teste';
+          if (dirty === false && !form.isConnected) return;
+          const done = (cls, text) => { render(tk.gateway || g); const box = mainEl().querySelector('[data-test]'); if (box) { box.hidden = false; box.className = `a-tk-test ${cls}`; box.textContent = text; box.scrollIntoView({ block: 'center', behavior: 'smooth' }); } };
+          if (r?.ok) done('a-ok', `Token aceito pelo PagBank (ambiente de ${amb}). Está tudo certo para gerar o Pix.`);
+          else if (r?.error === 'sem_token') done('a-error', `Falta guardar o token de ${amb}. Cole o token no campo e clique em Salvar.`);
+          else if (r?.error === 'token') done('a-error', `O PagBank recusou o token de ${amb}. Confira se copiou o token inteiro e se ele é mesmo do ambiente de ${amb}.`);
+          else if (r?.error === 'rede') done('a-error', 'O PagBank não respondeu agora. Tente de novo em instantes.');
+          else done('a-error', `O PagBank respondeu de um jeito inesperado (código ${r?.http ?? '?'}). Tente de novo em instantes.`);
+        } catch (err) {
+          showTest('a-error', errMsg(err));
+        } finally {
+          if (btn.isConnected) { btn.disabled = false; btn.textContent = 'Testar token'; }
+        }
+      });
+    }
+
+    if (tk.gateway) render(tk.gateway);
+    else { main.innerHTML = `${tkBackBtn('Eventos e ingressos')}<p class="a-loading">Carregando…</p>`; main.querySelector('[data-back]').addEventListener('click', showTickets); }
+    try {
+      const before = JSON.stringify(tk.gateway);
+      const g = await tkLoadGateway();
+      if (!tkOn() || !main.isConnected) return;
+      if (!g?.ok) throw new Error('Não foi possível abrir o pagamento.');
+      if (!dirty && JSON.stringify(g) !== before) render(g);
+    } catch (err) {
+      if (!tkOn()) return;
+      if (main.querySelector('form')) toast(errMsg(err), true);
+      else { main.innerHTML = `${tkBackBtn('Eventos e ingressos')}<div class="a-empty">${esc(errMsg(err))}</div>`; main.querySelector('[data-back]').addEventListener('click', showTickets); }
+    }
+  }
+
+  /* =======================================================
      INÍCIO
      ======================================================= */
   async function boot() {
@@ -1589,6 +3100,7 @@
 
   sb.auth.onAuthStateChange((event, session) => {
     if (event === 'SIGNED_OUT') {
+      closeTk();
       state.session = null;
       showAuth('email');
     } else if (event === 'TOKEN_REFRESHED' && session) {

@@ -25,3 +25,6 @@ supabase/criativo-dados.sql
 
 # pasta de trabalho do wrangler (publicação do relé no Cloudflare)
 .wrangler/
+
+# arquivo pessoal que não é do site: fica só no computador
+assets/img/d8d87d01-f4a0-4920-9237-795213e54d91.pdf

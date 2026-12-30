@@ -62,6 +62,8 @@ O que dá para editar pelo painel, sem mexer em código:
 | Contribuição | PIX e dados bancários |
 | Quem somos | história, fundadores (com foto) e números |
 | Planos de leitura | planos da Bíblia em dias (estudo + leituras) |
+| GRs no mapa | os GRs do mapa (`/grs`): tipo, líder, endereço, dia e horário; tipos e cores |
+| Eventos e ingressos | os eventos com ingresso (`/eventos`): capa, descrição, tipos e preços de ingresso; pedidos; Portaria (ler o QR code na entrada); Pagamento (PagBank) |
 | Administradores | quem pode entrar no painel |
 
 - Fotos enviadas pelo painel são reduzidas automaticamente (pode mandar foto do celular).
@@ -106,6 +108,9 @@ lateral** (no celular, abre pelo botão ☰ no topo), e cada item é uma página
   - **Área do voluntário**: os times em que ele serve (função, unidade e quando), cadastrados em Admin → Servindo.
   - **Minha escala**: "em breve". Por enquanto mostra o que está combinado em cada time. É aqui que vai entrar a
     escala de cultos (confirmar presença, pedir troca).
+- **Meu GR** (só aparece para quem é líder de GR), com duas abas: **Pessoas do GR**, onde o líder coloca os
+  membros e os visitantes do GR dele (nome, WhatsApp, observação), e **Endereço e horário**, para o ponto
+  aparecer no mapa de GRs. Veja "Mapa de GRs" mais abaixo.
 - **Meus dados**.
 
 Cada página tem endereço próprio (ex.: `/membro/#planos`, `/membro/#voluntario`).
@@ -396,6 +401,197 @@ Para refazer o login (trocar de conta, ou se o Google cancelar a autorização),
 `rclone config create gdrive drive client_id=... client_secret=... scope=drive.readonly`. O navegador abre,
 escolhe-se a conta, e o valor de `token` que o rclone guarda vai, em base64, para `DRIVE_TOKEN`. O login só
 precisa de um computador nessa hora: depois quem conversa com o Google é o servidor, o dia inteiro.
+
+## Mapa de GRs
+
+Endereço: **`/grs`** (ex.: `chamachurch.com.br/grs`). Página livre, sem entrada: o mapa de Manaus com todos os
+GRs, um ponto por casa e uma cor por tipo de GR. Foi feita para o visitante mexer sozinho, inclusive na tela de
+toque da igreja. Não troca nada do que já existe: os botões de GR da página inicial continuam como estavam, e a
+página ainda não está no menu do site (chega-se pelo endereço).
+
+- **Menu lateral:** uma aba por tipo (*Todos os GRs*, *Casais*, *Solteiros*, *Jovens*… os tipos vêm do admin).
+  Dentro da aba, as casas ficam separadas por zona (Norte, Sul, Leste, Oeste, Centro-Sul, Centro-Oeste; depois
+  as cidades vizinhas), cada uma com o nome do líder, o bairro, o dia e o horário. Tocar na zona aproxima o mapa
+  dela; tocar na casa abre a ficha e mostra o ponto.
+- **Ficha do GR:** tipo, líder, bairro e zona, dia e horário, a frase "Sobre o GR" e o botão **Quero
+  participar**, que abre o WhatsApp já com a mensagem pronta. Por padrão é o WhatsApp da igreja (Admin → Geral);
+  se o líder ligou "o visitante fala direto comigo", é o WhatsApp dele.
+- **O que o visitante NÃO vê:** rua, número, complemento e CEP nunca saem do banco, nem as pessoas de cada GR.
+  O ponto do mapa é aproximado (arredondado, uns 100 metros), a não ser que o GR esteja com **"Mostrar o ponto
+  exato no mapa de GRs"** ligado (o líder ou o admin liga no formulário): aí o ponto fica na frente da casa. O
+  visitante recebe o endereço pela conversa no WhatsApp.
+- **Tela de toque da igreja:** use **`/grs/?totem`**. Começa em "Toque na tela para começar", não tem link que
+  tire a pessoa da página (o botão do WhatsApp vira um QR code para apontar a câmera do celular), volta sozinha
+  ao começo depois de 90 segundos parada e recarrega depois de 6 horas parada (para pegar a versão nova).
+  Funciona deitada ou em pé.
+- **O mapa é o do Google**, o mesmo que o sistema de gestão usa (ruas e bairros sempre atualizados). No modo
+  claro é o mapa normal do Google, só sem os pontos de comércio; no escuro é o mesmo mapa nas cores do site
+  (fundo preto, ruas verdes). O visual vai no próprio endereço do mapa: está em `js/gr-mapa.js` (`GOOGLE`).
+- **A cidade pintada:** tudo o que está dentro das 6 zonas fica verde (um verde transparente por cima do mapa,
+  com as ruas e os nomes aparecendo através dele), com a linha tracejada entre as zonas e a etiqueta com o
+  nome de cada uma. O que está fora da cidade fica sem o verde. As cores estão no começo de `js/gr-mapa.js`
+  (`TEMAS`: `google.cidade`, `google.cidadeOp`, `divisa` e `etiqueta`).
+- **Se o Google não responder**, entra sozinho o mapa de reserva (OpenFreeMap), com o mesmo verde e as mesmas
+  zonas. Se nenhum dos dois responder, as zonas e os GRs continuam no lugar e aparece um aviso pequeno.
+- **Modo claro e modo escuro:** o botão "Modo claro" / "Modo escuro" fica sempre à vista no canto de cima do
+  mapa, em qualquer tela (no celular, só o desenho de sol/lua). Ele troca a página e o mapa na hora, e a escolha
+  fica guardada naquele aparelho. Sem escolha, abre no escuro, como o resto do site. Dá para mandar pelo
+  endereço: **`/grs/?claro`** ou `/grs/?escuro` (o endereço ganha da escolha guardada). Na tela de toque o
+  botão também aparece, mas a troca não fica guardada: quando a tela fica parada, volta ao modo do endereço
+  (por exemplo `/grs/?totem&claro`).
+- **Apresentação:** **`/grs/?demo`** mostra GRs de exemplo (inventados) e, junto, os GRs que já estão
+  cadastrados de verdade, com a faixa "Apresentação" no canto. Serve para mostrar o mapa cheio antes de os
+  líderes se cadastrarem. O GR de verdade fica com o ponto por cima; se um exemplo tiver o mesmo nome de
+  líder de um GR de verdade, o exemplo sai. Só lê a lista pública de GRs (a mesma da página normal) e não
+  grava nada no banco. Junta com o modo de toque: `/grs/?totem&demo`.
+- **Pontos pulsando:** todos os pontos do mapa pulsam juntos, sem parar: o ponto cresce um pouco e solta uma
+  onda da cor do tipo dele, que abre e some (um pulso a cada 2,2 segundos). Vale no escuro, no claro e na tela
+  de toque. O pulso descansa atrás da tela "Toque na tela para começar" e fica desligado no aparelho em que a
+  pessoa pediu menos movimento (ajuste de acessibilidade do sistema).
+- **Na hora:** o que já foi visto fica guardado no aparelho e aparece ao abrir; a página confere o banco logo
+  atrás, a cada 5 minutos e quando a aba volta a ser vista. Sem internet, mostra o que já tinha; se o fundo do
+  mapa não carregar, a lista e as fichas continuam funcionando.
+
+**Quem cadastra:**
+
+1. **Admin → GRs no mapa → Novo GR:** escolhe o tipo e escreve o e-mail do líder (se ele ainda não é membro, o
+   cadastro nasce aprovado). Com "Avisar o líder por e-mail" ligado, ele recebe o link. O admin também pode
+   preencher tudo ali mesmo. "Mostrar no mapa" desligado esconde sem apagar.
+2. **Líder → Área do Membro → Meu GR** (`/membro/#meu-gr`; o item só aparece para quem é líder de algum GR):
+   na aba **Endereço e horário**, escreve o nome, o dia, o horário, o **CEP** e o **número da casa**. O CEP
+   preenche rua, bairro e cidade, e o CEP com o número põe o ponto na frente da casa (em Manaus); se cair no
+   lugar errado, o líder arrasta ou toca no lugar certo. A zona é calculada pelo ponto. O líder não muda o tipo
+   do GR nem tira o GR do mapa: isso é do admin.
+   Na aba **Pessoas do GR**, o líder coloca quem participa: nome, WhatsApp (opcional), observação (opcional) e
+   se é **membro** ou **visitante**. Dá para acertar os dados, marcar que o visitante "virou membro" e tirar a
+   pessoa do GR (ela some da lista, mas o banco guarda a data de saída). Só o líder e a igreja veem a lista: no
+   admin, o GR mostra a contagem na lista e os nomes dentro de "Editar" (só para ver; quem mexe é o líder).
+3. **Tipos e cores** (botão na aba do admin): criar tipo novo, trocar a cor, mudar a ordem das abas, esconder
+   ou excluir (só exclui tipo sem GR).
+
+O GR só aparece no mapa quando tem ponto, está com "Mostrar no mapa" ligado e o tipo dele não está escondido.
+
+Arquivos: `grs/` (página, visual e código), `js/gr-form.js` + `css/gr-form.css` (o formulário de endereço, o
+mesmo no admin e na Área do Membro), `js/gr-mapa.js` (mapa: cores do fundo e contorno das zonas) e
+`js/manaus-zonas.js` (o desenho das 6 zonas e a conta de em que zona um ponto cai; as divisas são as mesmas
+dos dois lados, para a cor não ficar com falha entre uma zona e outra). Banco: `supabase/grs.sql`
+(tabelas `gr_types`, `grs` e `gr_people`, e as funções `grs_map`, `member_gr_*` e `admin_gr_*`; só cria, não
+apaga nada, e pode rodar de novo).
+
+**Ponto na frente da casa (CEP + número):** a pasta `assets/enderecos/` guarda o ponto de cada endereço com
+número de Manaus (288 mil, um arquivo por começo de CEP, 3,9 MB no total). Vem do cadastro de endereços do IBGE
+(CNEFE, Censo 2022), que é público. O formulário lê só o arquivo do CEP digitado, do próprio site: o endereço
+do líder não vai para nenhum serviço de fora nessa busca. Se o número não está no cadastro, o ponto fica entre
+os números vizinhos da rua e o formulário avisa. Para refazer a pasta (quando o IBGE publicar cadastro novo):
+`python3 -I ferramentas/enderecos-manaus.py /caminho/1302603_MANAUS.zip` (o endereço para baixar o arquivo está
+no começo do programa). Fora de Manaus, sem CEP ou sem número, o ponto sai pela rua e bairro (meio da rua).
+
+Serviços de fora, todos gratuitos e sem chave: fundo do mapa do **Google** (endereço `mt0`–`mt3.google.com/vt`,
+o mesmo que o sistema de gestão usa; ele responde igual com ou sem chave, então o site não leva chave
+nenhuma). Esse endereço não é a API oficial do Google Maps (a oficial pede chave e cadastro de cobrança): se
+um dia o Google fechar, a página cai sozinha no mapa de reserva, o **OpenFreeMap** (dados do OpenStreetMap; o
+estilo `dark` no modo escuro e o `positron` no claro, os dois recoloridos em `js/gr-mapa.js`). O mapa é
+desenhado pela biblioteca **MapLibre GL** (vem do jsDelivr, com trava de versão); **ViaCEP** para o CEP; e o
+**Nominatim** (OpenStreetMap) para achar o ponto pela rua e bairro, quando o CEP e o número não resolvem. Os dois últimos só são chamados no
+formulário de cadastro, nunca na página do visitante, e recebem só CEP, rua, bairro e cidade (sem número e sem
+nome de ninguém). O Nominatim é de uso leve (um pedido por vez): serve para cadastro feito à mão, não para
+carga em massa.
+
+## Eventos e ingressos
+
+Endereço: **`/eventos`** (ex.: `chamachurch.com.br/eventos`). Venda de ingresso dos eventos da igreja (ex.:
+conferência), com pagamento por **Pix pelo PagBank (PagSeguro)**. Quem compra **não precisa ser membro**: é
+qualquer pessoa, de qualquer igreja. A página ainda não está no menu do site (chega-se pelo endereço).
+
+**O que o visitante vê:**
+
+- **`/eventos`:** a lista dos eventos publicados. Com um evento só, a página já abre nele.
+- **O evento** (`/eventos/?e=nome-do-evento`): a capa, o título, a data, o local (com "Ver no mapa"), a
+  descrição e os ingressos. Cada ingresso tem nome, descrição, preço e os botões de − e +. Quando acaba, aparece
+  "Esgotado"; quando faltam poucos, "Últimos ingressos". Ingresso de R$ 0,00 aparece como "Gratuito".
+- **Conta de quem compra:** e-mail e senha. Na primeira vez a pessoa escreve nome, e-mail, CPF, WhatsApp e
+  senha, e confirma o e-mail com um **código de 6 números** que chega na hora. Depois entra só com e-mail e
+  senha. Tem "Esqueci a senha" (também por código). O CPF é pedido porque o PagBank exige para gerar o Pix.
+  Essa conta é separada da Área do Membro e do admin.
+- **Pagamento:** a tela mostra o **QR code do Pix**, o **Pix copia e cola** e o tempo que falta (30 minutos,
+  dá para mudar no admin). Os ingressos ficam reservados nesse prazo. Quando o pagamento cai, a tela muda
+  sozinha para "Pagamento confirmado!" (a página confere a cada 5 segundos, não precisa atualizar). Se a pessoa
+  fechar a página e pagar, vale do mesmo jeito: o ingresso chega por e-mail e fica em **Meus ingressos**.
+- **O ingresso:** um por pessoa, com o nome do evento, o tipo, o nome de quem comprou, o local, um **QR code**
+  e um código de 12 letras e números (ex.: `MZYH-Q93D-YPNT`). Ele existe em três lugares: a página do ingresso
+  (`/eventos/ingresso/?c=CODIGO`), o **PDF** (um ingresso por página) e o **e-mail de confirmação**, que leva o
+  PDF anexado e o link de cada ingresso. O PDF também dá para baixar no site ("Baixar ingressos (PDF)").
+  Não tem carteira do iPhone nem do Android: é o PDF e a página.
+- **Meus ingressos** (`/eventos/#ingressos`) e **Minha conta** (`/eventos/#conta`: dados, senha e sair).
+
+**Como o pagamento é confirmado (para ninguém entrar sem pagar):** o pedido só vira "pago" depois que o banco
+do site **pergunta ao PagBank** e ele responde que foi pago, no valor certo. O aviso que o PagBank manda
+(webhook) só serve de gatilho para essa pergunta: um aviso falso não libera ingresso. De reserva, o banco
+confere sozinho, a cada minuto, os pedidos que estão esperando. Se o Pix for pago depois do prazo (ou depois de
+a pessoa cancelar), o ingresso é emitido do mesmo jeito, porque o dinheiro entrou. Pedido não pago no prazo
+devolve os ingressos para a venda.
+
+**No admin (aba Eventos e ingressos):**
+
+- **Lista:** cada evento com a capa, a situação (publicado ou rascunho), quantos ingressos vendeu, quantas
+  pessoas já entraram e quanto arrecadou. Botões: Editar, Pedidos, Portaria e Ver página.
+- **Novo evento / Editar:** nome, endereço da página, frase curta, descrição, capa (com "Posicionar foto"), data
+  e hora (sempre no horário de Manaus), local, link do mapa, período de vendas e o botão **Publicado**
+  (desligado = rascunho: só o admin vê, pelo "Ver prévia"). Embaixo, os **ingressos**: nome, preço (0 =
+  gratuito), quantidade (vazio = sem limite), máximo por pedido, descrição e "À venda". Ingresso que já teve
+  pedido não é apagado: desligue "À venda". Evento que já teve pedido também não é excluído.
+- **Pedidos:** quem comprou, o quê, a situação (Pago, Aguardando o Pix, Expirado, Cancelado), busca, filtro e
+  **Baixar planilha (CSV)**. O Pix é confirmado sozinho; os botões são para o que foge do normal:
+  *Conferir pagamento* (pergunta ao PagBank na hora), *Confirmar à mão* (pagou em dinheiro, cortesia),
+  *Reenviar e-mail* e *Cancelar pedido*. Cancelar aqui **não devolve o dinheiro**: a devolução é feita no
+  painel do PagBank. Pedido pago e cancelado ganha o botão *Desfazer cancelamento*. Confirmar à mão um pedido
+  cancelado ou fora do prazo só passa se ainda sobrar ingresso (o banco não vende além da quantidade; aumente
+  a quantidade no evento e confirme de novo).
+- **Pagamento (PagBank):** ambiente (Teste ou Produção), os tokens (só de escrita: o que foi guardado nunca
+  volta para a tela), prazo do Pix, o botão **Testar token** e o aviso se a conferência de minuto em minuto
+  está ligada.
+
+**Portaria (entrada do evento):** **`/admin/#portaria`** (dá para salvar na tela inicial do celular de quem fica
+na porta). Liga a câmera, aponta para o QR code do ingresso (na tela do celular ou no papel) e a tela fica
+**verde: "Entrada liberada"**, com o nome e o tipo de ingresso, ou **vermelha**, com o motivo ("Já entrou" e a
+hora, "Ingresso cancelado", "Ingresso de outro evento", "Não encontrado"), com bipe e vibração. Um ingresso
+entra **uma vez só**; dá para desfazer. Sem câmera, dá para **digitar o código** (o campo também serve para
+leitor de mão USB ou Bluetooth) ou **procurar pelo nome** de quem comprou. O contador "X de Y já entraram" é o
+mesmo em todos os aparelhos. A portaria só pede ao banco o resultado de cada leitura e uma conferência
+pequena do contador a cada 20 segundos, para funcionar bem na rede do evento. Também dá para abrir a página
+do ingresso no celular de um admin: aparece o botão "Marcar a entrada".
+**Quem fica na portaria precisa ser administrador do site** (aba Administradores) e, por isso, enxerga o
+painel inteiro. Combine isso com quem vai ficar na porta, ou tire a pessoa da lista depois do evento.
+
+**Para colocar para funcionar (uma vez só):**
+
+1. **Banco:** no Supabase do site (SQL Editor), rode `supabase/eventos.sql`. Ele precisa de `schema.sql`,
+   `membros.sql` e `membros-email.sql` já rodados (usa o mesmo envio de e-mail). Só cria e atualiza, não apaga
+   nada, e pode rodar de novo. A conferência de minuto em minuto usa a extensão **pg_cron**: o arquivo tenta
+   ligar sozinho; se não conseguir, ligue em Supabase → Database → Extensions e rode o arquivo de novo. A
+   tela de Pagamento do admin mostra se ela está "Ligada". Sem ela, o Pix ainda é confirmado pela página de
+   quem compra e pelo aviso do PagBank.
+2. **PagBank:** o **token de produção** é gerado na conta PagBank da igreja, em Vendas → Integrações → Gerar
+   Token; o **token de teste** fica no portal de desenvolvedores (`portaldev.pagbank.com.br`, aba Tokens). Cole
+   no **Admin → Eventos e ingressos → Pagamento (PagBank)**. Confira também se a conta tem uma chave Pix cadastrada
+   (o PagBank pede para gerar Pix). O token vai para o cofre do Supabase (Vault): o site nunca vê e o admin não mostra
+   de volta. Use primeiro o ambiente **Teste** e faça uma compra; depois mude para **Produção**.
+3. **Aviso do PagBank (webhook):** o endereço já vem preenchido na tela de Pagamento. É o que o site manda
+   junto de cada Pix; não precisa cadastrar nada no painel do PagBank.
+4. **E-mail:** usa o mesmo Resend da Área do Membro (`nao-responda@chamachurch.com.br`). Atenção ao limite
+   do plano do Resend: no plano gratuito são 100 e-mails por dia, e cada compra manda 1 (mais 1 do código, na
+   primeira vez de cada pessoa). Para um evento grande, vale subir o plano no mês das vendas.
+
+Arquivos: `eventos/` (página, visual e código da compra), `eventos/ingresso/` (página do ingresso). Banco:
+`supabase/eventos.sql` (tabelas `ticket_events`, `ticket_types`, `ticket_accounts`, `ticket_orders`,
+`ticket_order_items`, `tickets` e `ticket_settings`; funções `tickets_*` e `ticket_*` para a página,
+`admin_ticket_*` para o painel). O QR code e o PDF do ingresso são montados **dentro do banco**
+(`ticket_qr` e `ticket_pdf_*`), sem serviço de fora. A tabela `events` que já existia é a Agenda da página
+inicial e não tem nada a ver com os ingressos.
+
+Serviços de fora: **PagBank** (API de Pedidos, só chamada pelo banco) e **Resend** (e-mail). Na página, a
+biblioteca que desenha o QR code vem do jsDelivr, com trava de versão (a mesma do mapa de GRs). Na portaria, o
+celular que não lê QR code sozinho (iPhone) baixa a biblioteca jsQR, também do jsDelivr e com trava.
 
 ## Bíblia
 
