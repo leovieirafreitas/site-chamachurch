@@ -1,0 +1,48 @@
+/* =========================================================
+   Formulário de um GR (js/gr-form.js): Área do Membro → Meu GR e admin → GRs.
+   Usa os campos do admin (admin/admin.css) e as cores do site.
+   ========================================================= */
+.grf { display: grid; gap: 18px; }
+.grf-linha { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.grf-linha:has(.grf-cep), .grf-linha:has(.grf-num) { grid-template-columns: 160px 1fr; }
+.grf-linha:has(.grf-hora) { grid-template-columns: 1fr 140px; }
+.grf-dias { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.grf-dias button { height: 44px; border-radius: 10px; background: var(--bg); border: 1px solid #333; font-size: 14px; font-weight: 600; color: var(--soft); transition: background-color .15s, color .15s, border-color .15s; }
+.grf-dias button:hover { border-color: #5c5c5c; color: #fff; }
+.grf-dias button[aria-pressed="true"] { background: #fff; border-color: #fff; color: #000; }
+.grf-titulo { margin-top: 8px; padding-top: 24px; border-top: 1px solid #262626; font-size: 18px; }
+.grf-aviso { margin-top: -10px; font-size: 14px; color: var(--muted); }
+.grf-status { margin-top: -8px; font-size: 13px; color: var(--muted); }
+.grf-status.is-erro, .grf-ponto.is-erro { color: #ffb4b4; }
+.grf-mapa__topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.grf-mapa__topo > span { font-size: 14px; font-weight: 600; }
+.grf-mapa { position: relative; height: 340px; border-radius: 12px; overflow: hidden; background: #0c0c0c; border: 1px solid #333; }
+.grf-mapa__msg { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; padding: 20px; text-align: center; font-size: 14px; color: var(--muted); pointer-events: none; }
+.grf-ponto { font-size: 14px; color: var(--soft); }
+.grf-ponto strong { color: #fff; }
+.grf-pino { width: 26px; height: 26px; border-radius: 50%; background: var(--c, #fff); border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(255, 255, 255, .18), 0 4px 14px rgba(0, 0, 0, .6); cursor: grab; }
+.grf-pino:active { cursor: grabbing; }
+.grf-dica { display: block; margin-top: 8px; }
+/* controles e créditos do mapa, no tom do site */
+.grf-mapa .maplibregl-ctrl.maplibregl-ctrl-group { background: #141414; border: 1px solid #2e2e2e; box-shadow: none; }
+.grf-mapa .maplibregl-ctrl-group button + button { border-top-color: #2e2e2e; }
+.grf-mapa .maplibregl-ctrl-group .maplibregl-ctrl-icon { filter: invert(1); }
+.grf-mapa .maplibregl-ctrl.maplibregl-ctrl-attrib, .grf-mapa .maplibregl-ctrl.maplibregl-ctrl-attrib.maplibregl-compact { background: rgba(10, 10, 10, .72); color: #8a8a8a; font: 400 11px/1.6 var(--font); }
+.grf-mapa .maplibregl-ctrl-attrib a { color: #a3a3a3; }
+.grf-mapa .maplibregl-ctrl-attrib-button { filter: invert(1); opacity: .7; }
+.grf-mapa .maplibregl-cooperative-gesture-screen { font-family: var(--font); font-size: 15px; padding: 16px; text-align: center; }
+
+/* bolinha com a cor do tipo de GR e escolha do tipo */
+.gr-dot { display: inline-block; width: 12px; height: 12px; flex: none; border-radius: 50%; background: var(--c, #fff); box-shadow: 0 0 0 2px #fff; }
+.gr-tipos { display: flex; flex-wrap: wrap; gap: 8px; }
+.gr-tipos button { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px 0 14px; border-radius: 999px; background: var(--bg); border: 1px solid #333; font-size: 15px; font-weight: 600; color: var(--soft); transition: background-color .15s, color .15s, border-color .15s; }
+.gr-tipos button:hover { border-color: #5c5c5c; color: #fff; }
+.gr-tipos button[aria-pressed="true"] { background: #fff; border-color: #fff; color: #000; }
+.gr-tipos button[aria-pressed="true"] .gr-dot { box-shadow: 0 0 0 2px #000; }
+
+@media (max-width: 560px) {
+  .grf-linha, .grf-linha:has(.grf-hora) { grid-template-columns: 1fr; }
+  .grf-linha:has(.grf-cep), .grf-linha:has(.grf-num) { grid-template-columns: 1fr; }
+  .grf-mapa { height: 300px; }
+  .grf-mapa__topo { align-items: flex-end; }
+}

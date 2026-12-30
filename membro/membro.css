@@ -300,3 +300,48 @@ a.m-tile:hover { border-color: #3a3a3a; background: #181818; }
   .a-auth__card { padding: 24px 20px; }
   .a-auth__logo { margin-bottom: 22px; }
 }
+
+/* ---------- Meu GR (líder de GR) ---------- */
+.m-grpick { margin-bottom: 18px; }
+.m-grhead { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 22px; }
+.m-grtype { display: inline-flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 600; }
+.m-grhead .a-badge { margin-top: 0; }
+.m-grfoot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 24px; padding-top: 20px; border-top: 1px solid #262626; }
+.m-grfoot .btn { height: 44px; min-width: 160px; margin-left: auto; }
+@media (max-width: 560px) { .m-grfoot .btn { width: 100%; } }
+
+/* Meu GR: abas (pessoas / endereço) e a lista de pessoas do GR */
+.m-grabas { margin-bottom: 24px; }
+.m-grabas__n { min-width: 24px; padding: 2px 8px; border-radius: 999px; background: #262626; color: #fff; font-size: 13px; font-weight: 600; text-align: center; }
+.m-grabas button[aria-pressed="true"] .m-grabas__n { background: #0a0a0a; }
+.m-pessoas__sobre { margin-bottom: 20px; font-size: 15px; color: var(--muted); }
+.m-pessoa-form { display: grid; gap: 16px; padding: 20px; border: 1px solid #262626; border-radius: 14px; background: var(--bg); }
+.m-pessoa-form__fim { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; }
+.m-pessoa-form__btns { display: inline-flex; align-items: center; gap: 18px; margin-left: auto; }
+.m-pessoa-form__btns .btn { height: 44px; min-width: 140px; }
+.m-pessoas__topo { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 16px; margin: 28px 0 12px; }
+.m-pessoas__topo h3 { font-size: 18px; }
+.m-pessoas__topo span { font-size: 14px; color: var(--muted); }
+.m-pessoas { display: grid; }
+.m-pessoa { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 16px; padding: 14px 0; border-top: 1px solid #262626; }
+.m-pessoa:first-child { border-top: 0; }
+.m-pessoa.is-edit { margin: 0 -12px; padding: 14px 12px; border-radius: 12px; background: #1a1a1a; border-top-color: transparent; }
+.m-pessoa.is-edit + .m-pessoa { border-top-color: transparent; }
+.m-pessoa__quem { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-width: 0; }
+.m-pessoa__quem strong { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.m-pessoa__tipo { padding: 2px 10px; border-radius: 999px; border: 1px solid #3a3a3a; font-size: 12px; font-weight: 600; color: var(--soft); white-space: nowrap; }
+.m-pessoa__tipo--membro { background: #fff; border-color: #fff; color: #000; }
+.m-pessoa__info { grid-column: 1; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.m-pessoa__info a { color: var(--soft); text-decoration: underline; text-underline-offset: 3px; }
+.m-pessoa__acoes { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.m-pessoa__acoes button { min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid #333; font-size: 13px; font-weight: 600; color: var(--soft); white-space: nowrap; transition: border-color .15s, color .15s, background .15s; }
+.m-pessoa__acoes button:hover { border-color: #5c5c5c; color: #fff; }
+.m-pessoa__acoes button.is-certeza { background: #7f1d1d; border-color: #b91c1c; color: #fff; }
+.m-pessoa__acoes button:disabled { opacity: .5; }
+@media (max-width: 640px) {
+  .m-pessoa { grid-template-columns: 1fr; }
+  .m-pessoa__acoes { grid-column: 1; grid-row: auto; justify-content: flex-start; margin-top: 8px; }
+  .m-pessoa-form { padding: 16px; }
+  .m-pessoa-form__btns { width: 100%; }
+  .m-pessoa-form__btns .btn { flex: 1; }
+}

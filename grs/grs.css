@@ -1,0 +1,224 @@
+/* =========================================================
+   Mapa de GRs · Chama Church (/grs)
+   Usa as cores, a fonte e os botões do site (css/style.css).
+   Duas arrumações:
+     de lado  -> menu lateral à esquerda e mapa à direita (computador, tablet e TV deitados)
+     em pé    -> mapa em cima e menu embaixo (celular e totem em pé)
+   Medidas em rem: na tela de toque (html.is-totem) tudo cresce junto.
+   ========================================================= */
+
+/* ---------- cores: modo escuro (o do site) e modo claro; o tema fica em <html data-theme> ---------- */
+.grs-body {
+  --g-hover: #161616; --g-hover-2: #1c1c1c; --g-forte: #fff; --g-anel: 0 0 0 2px #fff; --g-fraco: #5c5c5c;
+  --g-mapa: #0c0c0c; --g-vidro: rgba(20, 20, 20, .92); --g-vidro-hover: #262626; --g-borda: #2e2e2e;
+  --g-ficha: rgba(20, 20, 20, .96); --g-sombra: 0 1.25rem 3.75rem rgba(0, 0, 0, .6); --g-espera: rgba(0, 0, 0, .74);
+  --g-creditos: rgba(10, 10, 10, .72); --g-creditos-txt: #8a8a8a; --g-creditos-link: #a3a3a3;
+}
+html[data-theme="light"] {
+  color-scheme: light;
+  --bg: #ffffff; --surface: #f5f5f4; --surface-2: #ebebea; --line: #e5e5e3; --line-soft: #efefee;
+  --text: #0a0a0a; --soft: #2e2e2e; --muted: #6b6b6b;
+  --btn-gray: #e7e7e5; --btn-gray-hover: #dadad8; --scroll-thumb: #c9c9c7; --scroll-thumb-hover: #a8a8a6;
+}
+html[data-theme="light"] .grs-body {
+  --g-hover: #f3f3f2; --g-hover-2: #ececeb; --g-forte: #000; --g-anel: 0 0 0 2px #fff, 0 0 0 3px rgba(0, 0, 0, .25); --g-fraco: #b4b4b2;
+  --g-mapa: #eef0ec; --g-vidro: rgba(255, 255, 255, .94); --g-vidro-hover: #f1f1f0; --g-borda: #dededc;
+  --g-ficha: rgba(255, 255, 255, .97); --g-sombra: 0 1.25rem 3.75rem rgba(0, 0, 0, .18); --g-espera: rgba(255, 255, 255, .82);
+  --g-creditos: rgba(255, 255, 255, .8); --g-creditos-txt: #6b6b6b; --g-creditos-link: #4a4a4a;
+}
+/* no claro os botões do site invertem: o principal fica preto */
+html[data-theme="light"] .grs-body .btn--white { background: #0a0a0a; color: #fff; }
+html[data-theme="light"] .grs-body .btn--white:hover { background: #2b2b2b; }
+html[data-theme="light"] .grs-body .btn--gray { color: #0a0a0a; }
+html[data-theme="light"] .grs-body :focus-visible { outline-color: #0a0a0a; }
+/* logo: o branco no escuro, o preto no claro */
+.g-so-claro { display: none; }
+html[data-theme="light"] .g-so-claro { display: block; }
+html[data-theme="light"] .g-so-escuro { display: none; }
+
+.grs-body { height: 100dvh; overflow: hidden; overscroll-behavior: none; background: var(--bg); }
+.g-app {
+  --lado: clamp(21.5rem, 27vw, 28rem);
+  position: relative; display: grid; grid-template-columns: var(--lado) minmax(0, 1fr);
+  height: 100dvh;
+}
+
+/* ---------- menu lateral ---------- */
+.g-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); border-right: 1px solid var(--line); z-index: 2; }
+.g-head { display: grid; gap: 1.1rem; padding: 1.5rem 1.5rem 1.1rem; }
+.g-logo { justify-self: start; }
+.g-logo img { height: 2.1rem; width: auto; }
+.g-head h1 { font-size: 1.65rem; line-height: 1.15; }
+.g-head p { margin-top: .45rem; font-size: .9rem; line-height: 1.45; color: var(--muted); }
+
+.g-tabs { display: grid; gap: .2rem; padding: 0 .75rem .75rem; border-bottom: 1px solid var(--line); }
+.g-tab {
+  display: flex; align-items: center; gap: .8rem; min-height: 3rem; padding: 0 .75rem;
+  border-radius: .75rem; font-size: 1rem; font-weight: 500; color: var(--soft); text-align: left;
+  transition: background-color .15s, color .15s;
+}
+.g-tab:hover { background: var(--g-hover); color: var(--g-forte); }
+.g-tab[aria-pressed="true"] { background: var(--surface-2); color: var(--g-forte); font-weight: 600; }
+.g-tab__nome { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g-tab__n { margin-left: auto; font-size: .85rem; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.g-tab[aria-pressed="true"] .g-tab__n { color: var(--soft); }
+
+/* bolinha com a cor do tipo (igual ao ponto do mapa) */
+.g-dot { width: .85rem; height: .85rem; flex: none; border-radius: 50%; background: var(--c, #fff); box-shadow: var(--g-anel); }
+
+.g-lista { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 .75rem 1rem; outline: none; }
+.g-zona {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: baseline; justify-content: space-between; gap: 1rem;
+  width: 100%; padding: 1rem .75rem .5rem; background: var(--bg);
+  font-size: .75rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); text-align: left;
+}
+.g-zona:hover { color: var(--g-forte); }
+.g-zona span:last-child { font-weight: 600; letter-spacing: .02em; text-transform: none; white-space: nowrap; }
+.g-casa {
+  display: flex; align-items: center; gap: .9rem; width: 100%; min-height: 3.75rem; padding: .6rem .75rem;
+  border-radius: .75rem; text-align: left; transition: background-color .15s;
+}
+.g-casa:hover { background: var(--g-hover); }
+.g-casa[aria-pressed="true"] { background: var(--surface-2); }
+.g-casa__txt { display: grid; flex: 1; min-width: 0; }
+.g-casa strong, .g-casa small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g-casa strong { font-size: 1rem; font-weight: 600; }
+.g-casa small { font-size: .85rem; color: var(--muted); }
+.g-casa > svg { width: 1.15rem; height: 1.15rem; flex: none; color: var(--g-fraco); }
+.g-vazio { padding: 2.5rem 1rem; text-align: center; color: var(--muted); }
+.g-vazio .btn { margin-top: 1rem; }
+
+.g-foot, .g-fim { display: flex; justify-content: space-between; gap: 1rem; font-size: .85rem; color: var(--muted); }
+.g-foot { padding: .85rem 1.5rem; border-top: 1px solid var(--line); }
+.g-fim { display: none; padding: 1.25rem .75rem 0; }
+.g-foot a:hover, .g-fim a:hover { color: var(--g-forte); }
+
+/* ---------- mapa ---------- */
+.g-mapa { position: relative; min-width: 0; min-height: 0; background: var(--g-mapa); }
+#mapa { position: absolute; inset: 0; }
+#mapa:focus-visible, .maplibregl-canvas:focus-visible { outline: none; }
+.g-aviso { position: absolute; inset: 0; display: grid; place-items: center; padding: 2rem; text-align: center; color: var(--muted); }
+/* o mapa está de pé, só as ruas não vieram: aviso pequeno embaixo, sem tampar os pontos */
+.g-aviso--canto { inset: 4.6rem auto auto 1rem; z-index: 3; display: block; width: fit-content; max-width: calc(100% - 6rem); text-align: left; padding: .55rem 1rem; border-radius: 14px; background: var(--g-vidro); border: 1px solid var(--g-borda); color: var(--text); font-size: .85rem; pointer-events: none; }
+.g-ctl { position: absolute; top: 1rem; right: 1rem; z-index: 4; display: grid; justify-items: end; gap: .5rem; }
+.g-ctl__mapa { display: grid; gap: .5rem; }
+.g-ctl button {
+  width: 2.75rem; height: 2.75rem; display: grid; place-items: center; border-radius: .75rem;
+  background: var(--g-vidro); border: 1px solid var(--g-borda); color: var(--g-forte);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); transition: background-color .15s;
+}
+.g-ctl button:hover { background: var(--g-vidro-hover); }
+.g-ctl svg { width: 1.25rem; height: 1.25rem; flex: none; }
+/* modo claro / escuro: o primeiro do canto, com o nome escrito (em tela estreita, só o desenho) */
+.g-ctl .g-tema { width: auto; display: inline-flex; align-items: center; gap: .55rem; padding: 0 1rem 0 .85rem; font-size: .9rem; font-weight: 600; white-space: nowrap; }
+.g-demo {
+  position: absolute; top: 1rem; left: 1rem; z-index: 2; max-width: calc(100% - 14rem);
+  padding: .45rem .95rem; border-radius: 999px; background: var(--text); color: var(--bg); font-size: .8rem; font-weight: 600; text-align: center;
+}
+/* créditos do mapa, no tom do site */
+.g-mapa .maplibregl-ctrl.maplibregl-ctrl-attrib, .g-mapa .maplibregl-ctrl.maplibregl-ctrl-attrib.maplibregl-compact { background: var(--g-creditos); color: var(--g-creditos-txt); font: 400 11px/1.6 var(--font); }
+.g-mapa .maplibregl-ctrl-attrib a { color: var(--g-creditos-link); }
+.g-mapa .maplibregl-ctrl-attrib.maplibregl-compact { border-radius: 999px; }
+.g-mapa .maplibregl-ctrl-attrib-button { filter: invert(1); opacity: .7; }
+html[data-theme="light"] .g-mapa .maplibregl-ctrl-attrib-button { filter: none; }
+
+/* ---------- ficha do GR ---------- */
+.g-ficha {
+  position: absolute; left: calc(var(--lado) + 1.25rem); bottom: 1.5rem; z-index: 3;
+  width: min(24rem, calc(100% - var(--lado) - 2.5rem)); max-height: calc(100% - 3rem); overflow-y: auto;
+  padding: 1.4rem; border-radius: var(--radius);
+  background: var(--g-ficha); border: 1px solid var(--g-borda); box-shadow: var(--g-sombra);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+}
+.g-ficha__topo { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .9rem; }
+.g-chip { display: inline-flex; align-items: center; gap: .6rem; padding: .35rem .8rem .35rem .65rem; border-radius: 999px; background: var(--surface-2); font-size: .85rem; font-weight: 600; }
+.g-chip .g-dot { width: .7rem; height: .7rem; }
+.g-x { width: 2.5rem; height: 2.5rem; display: grid; place-items: center; flex: none; margin: -.4rem -.5rem -.4rem 0; border-radius: .75rem; color: var(--soft); }
+.g-x:hover { background: var(--g-vidro-hover); color: var(--g-forte); }
+.g-x svg { width: 1.25rem; height: 1.25rem; }
+.g-x span { display: none; }
+.g-ficha h2 { font-size: 1.5rem; line-height: 1.2; }
+.g-ficha__nome { margin-top: .2rem; color: var(--muted); }
+.g-info { display: grid; gap: .6rem; margin-top: 1rem; }
+.g-info li { display: flex; align-items: flex-start; gap: .7rem; color: var(--soft); }
+.g-info svg { width: 1.25rem; height: 1.25rem; flex: none; margin-top: .1rem; color: var(--muted); }
+.g-sobre { margin-top: 1rem; color: var(--soft); font-size: .95rem; white-space: pre-line; }
+.g-cta { margin-top: 1.25rem; padding-top: 1.25rem; border-top: 1px solid var(--g-borda); }
+.g-cta .btn { width: 100%; height: 2.9rem; font-size: 1rem; }
+.g-cta .btn svg { width: 1.25rem; height: 1.25rem; flex: none; }
+.g-nota { margin-top: .7rem; font-size: .85rem; color: var(--muted); }
+.g-qr { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 1.1rem; }
+.g-qr__img { width: 8.5rem; height: 8.5rem; padding: .55rem; border-radius: .75rem; background: #fff; box-shadow: 0 0 0 1px var(--g-borda); }
+.g-qr__img svg { width: 100%; height: 100%; }
+.g-qr strong { display: block; font-size: 1.1rem; }
+.g-qr p { margin-top: .3rem; font-size: .9rem; color: var(--soft); }
+
+/* ---------- tela de toque parada ---------- */
+.g-espera {
+  position: absolute; inset: 0; z-index: 10; display: grid; place-items: center; padding: 2rem; text-align: center; cursor: pointer;
+  background: var(--g-espera); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+}
+.g-espera img { height: 3.4rem; width: auto; margin-inline: auto; }
+.g-espera h2 { margin-top: 2.2rem; font-size: clamp(2rem, 5vw, 4.2rem); line-height: 1.1; }
+.g-espera p { display: inline-flex; align-items: center; gap: .7rem; margin-top: 1.5rem; font-size: 1.4rem; color: var(--soft); }
+.g-espera svg { width: 2.2rem; height: 2.2rem; animation: g-pulso 1.8s ease-in-out infinite; }
+@keyframes g-pulso { 0%, 100% { transform: scale(.85); opacity: .6; } 50% { transform: scale(1.15); opacity: 1; } }
+
+/* ---------- em pé: mapa em cima, menu embaixo ---------- */
+@media (max-aspect-ratio: 4/5), (max-width: 860px) {
+  .g-app { --mapa-h: 52dvh; grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--mapa-h) minmax(0, 1fr); }
+  .g-mapa { order: -1; }
+  .g-side { border-right: 0; border-top: 1px solid var(--line); }
+  .g-head { grid-template-columns: auto 1fr; align-items: center; gap: .9rem; padding: .8rem 1rem .6rem; }
+  .g-head p { display: none; }
+  .g-head h1 { font-size: 1.15rem; text-align: right; }
+  .g-logo img { height: 1.6rem; }
+  .g-tabs { display: flex; gap: .5rem; overflow-x: auto; padding: .2rem 1rem .75rem; scrollbar-width: none; }
+  .g-tabs::-webkit-scrollbar { display: none; }
+  .g-tab { flex: none; gap: .6rem; min-height: 2.6rem; padding: 0 .95rem; border-radius: 999px; background: var(--surface); border: 1px solid var(--g-borda); }
+  .g-tab:hover { background: var(--g-hover-2); }
+  .g-tab[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--bg); }
+  .g-tab[aria-pressed="true"] .g-tab__n { color: inherit; opacity: .7; }
+  .g-tab__n { margin-left: 0; }
+  .g-lista { padding: 0 .5rem 1.25rem; }
+  .g-foot { display: none; }
+  .g-fim { display: flex; }
+  .g-ficha {
+    left: 0; right: 0; top: var(--mapa-h); bottom: 0; width: auto; max-height: none;
+    padding: 1rem 1.1rem 1.5rem; border: 0; border-top: 1px solid var(--line); border-radius: 0;
+    background: var(--bg); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  .g-ficha__topo { flex-direction: row-reverse; justify-content: flex-end; }
+  .g-x { width: auto; height: 2.5rem; display: inline-flex; gap: .3rem; margin: 0 0 0 -.4rem; padding: 0 .7rem 0 .4rem; font-size: .9rem; font-weight: 600; }
+  .g-x span { display: inline; }
+  .g-ctl { top: .75rem; right: .75rem; }
+  .g-demo { top: .75rem; left: .75rem; max-width: calc(100% - 13.5rem); font-size: .75rem; }
+}
+/* tela estreita (celular): o botão do tema fica só com o desenho, do tamanho dos outros */
+@media (max-width: 700px) {
+  .g-ctl .g-tema { width: 2.75rem; padding: 0; justify-content: center; }
+  .g-tema span { display: none; }
+  .g-demo { max-width: calc(100% - 5rem); }
+}
+
+/* ---------- tela de toque da igreja (?totem) ---------- */
+html.is-totem { font-size: clamp(16px, 1.05vmax, 26px); }
+html.is-totem body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+html.is-totem [data-sair] { pointer-events: none; }
+html.is-totem .g-foot, html.is-totem .g-fim { display: none; }
+html.is-totem .g-mapa .maplibregl-ctrl-attrib a, html.is-totem .g-mapa .maplibregl-ctrl-attrib-button { pointer-events: none; }
+html.is-totem .g-tab { min-height: 3.4rem; }
+html.is-totem .g-casa { min-height: 4.2rem; }
+html.is-totem .g-ctl button { width: 3.2rem; height: 3.2rem; }
+html.is-totem .g-ctl .g-tema { width: auto; }
+@media (max-width: 700px) { html.is-totem .g-ctl .g-tema { width: 3.2rem; } }
+html.is-totem .g-qr__img { width: 9.5rem; height: 9.5rem; }
+@media (max-aspect-ratio: 4/5), (max-width: 860px) {
+  html.is-totem .g-app { --mapa-h: 56dvh; }
+  html.is-totem .g-tab { min-height: 3rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .g-espera svg { animation: none; }
+  .g-tab, .g-casa, .g-ctl button, .g-tema { transition: none; }
+}

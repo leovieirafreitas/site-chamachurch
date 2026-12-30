@@ -421,6 +421,8 @@
   async function logout() {
     const s = getSession();
     try { if (s?.token) await rpc('member_logout', { p_token: s.token }); } catch { /* segue */ }
+    setLeader(false);
+    closeGRForm();
     setSession({ email: s?.email });
     showLogin('Você saiu da Área do Membro.', 'ok');
   }
@@ -441,6 +443,7 @@
       { k: 'voluntario', label: 'Área do voluntário' },
       { k: 'escala', label: 'Minha escala', soon: true },
     ] },
+    { k: 'meu-gr', label: 'Meu GR', icon: 'm-pin', leader: true },   // só aparece para quem é líder de GR
   ];
   // submenu aberto (só um por vez); começa aberto o que tem a página atual
   let openGroup = null;
@@ -452,6 +455,7 @@
     planos: { title: 'Planos de leitura', sub: 'Escolha um plano da igreja e faça um dia de cada vez: estudo e leituras da Bíblia.', render: () => card('data-reading', renderReading) },
     anotacoes: { title: 'Marcações e anotações', sub: 'Os versículos que você marcou e o que anotou na Bíblia.', render: () => card('data-marks', renderMarks) },
     voluntario: { title: 'Área do voluntário', sub: 'Seus times e, em breve, a sua escala.', render: renderVolunteer },
+    'meu-gr': { title: 'Meu GR', sub: 'As pessoas do seu GR e o dia, o horário e o endereço, para ele aparecer no mapa de GRs.', render: renderMyGR },
     escala: { title: 'Minha escala', sub: 'Em breve.', render: renderSchedule },
     dados: { title: 'Meus dados', sub: 'Como a igreja te encontra.', render: () => card('data-me', renderMe) },
   };
@@ -468,7 +472,7 @@
     const link = (it) => (it.href
       ? `<a href="${esc(it.href)}">${it.icon ? icon(it.icon) : ''}<span>${esc(it.label)}</span>${it.ext ? icon('m-ext') : ''}</a>`
       : `<a href="#${it.k}" ${it.k === current ? 'aria-current="page"' : ''}>${it.icon ? icon(it.icon) : ''}<span>${esc(it.label)}</span>${it.soon ? '<em class="m-soon">em breve</em>' : ''}</a>`);
-    return MENU.map((it) => {
+    return MENU.filter((it) => !it.leader || isLeader()).map((it) => {
       if (!it.group) return link(it);
       const open = openGroup === it.group;
       const here = it.items.some((x) => x.k === current);
@@ -522,6 +526,7 @@
     app.querySelector('[data-foot-dados]').addEventListener('click', () => setMenu(false));
     PLANS = null;
     showPage();
+    checkLeader();
   }
 
   // menu no celular (abre por cima da página)
@@ -536,6 +541,7 @@
     if (!DATA) return;
     const k = pageKey();
     const P = PAGES[k];
+    closeGRForm();
     if (groupOf(k)) openGroup = groupOf(k);
     app.querySelector('[data-nav]').innerHTML = menuHTML(k);
     bindMenu();
@@ -550,6 +556,296 @@
   }
   window.addEventListener('hashchange', showPage);
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape') setMenu(false); });
+
+  /* ---------- Meu GR: o líder cadastra o endereço e o dia do GR dele ---------- */
+  // "é líder" fica guardado neste aparelho só para o menu aparecer na hora; quem decide é o banco, a cada pedido
+  const LEADER_KEY = 'chama-membro-gr';
+  const isLeader = () => { try { return localStorage.getItem(LEADER_KEY) === '1'; } catch { return false; } };
+  const setLeader = (on) => { try { on ? localStorage.setItem(LEADER_KEY, '1') : localStorage.removeItem(LEADER_KEY); } catch { /* sem storage */ } };
+  let grForm = null;   // formulário aberto (tem um mapa dentro)
+  let grIndex = 0;     // qual GR está aberto, para quem lidera mais de um
+  let grAba = null;    // aba aberta em Meu GR ('pessoas' ou 'dados'); null = a página escolhe
+  let grKind = 'membro';   // membro ou visitante: o último escolhido ao colocar uma pessoa
+  function closeGRForm() { if (grForm) { grForm.fim(); grForm = null; } }
+
+  async function loadMyGRs() {
+    const r = await rpc('member_gr_get', { p_token: getSession()?.token || '' });
+    if (r?.ok) setLeader((r.grs || []).length > 0);
+    return r;
+  }
+
+  // logo depois de entrar: se o menu estava errado (virou líder ou deixou de ser), acerta sem recarregar
+  async function checkLeader() {
+    if (pageKey() === 'meu-gr') return;   // a própria página já confere
+    const before = isLeader();
+    try { await loadMyGRs(); } catch { return; }
+    if (before !== isLeader() && DATA && app.querySelector('[data-nav]')) {
+      app.querySelector('[data-nav]').innerHTML = menuHTML(pageKey());
+      bindMenu();
+    }
+  }
+
+  async function renderMyGR() {
+    const main = mainEl();
+    main.insertAdjacentHTML('beforeend', '<section class="m-card m-card--page" data-mygr><div class="m-empty">Carregando o seu GR…</div></section>');
+    const box = main.querySelector('[data-mygr]');
+    const F = window.CHAMA_GR_FORM;
+    let r;
+    try { r = await loadMyGRs(); } catch { r = null; }
+    if (!box.isConnected) return;
+    if (r && !r.ok) { setSession({ email: getSession()?.email }); showLogin('Sua sessão terminou. Entre de novo.', 'ok'); return; }
+    if (!r || !F) { box.innerHTML = '<div class="m-empty">Não foi possível carregar o seu GR agora. Verifique a internet e tente de novo.<br><button class="btn btn--gray btn--sm" type="button" data-retry>Tentar de novo</button></div>'; box.querySelector('[data-retry]').addEventListener('click', showPage); return; }
+    const nav = app.querySelector('[data-nav]');
+    if (nav) { nav.innerHTML = menuHTML('meu-gr'); bindMenu(); }
+    const grs = r.grs || [];
+    if (!grs.length) {
+      const wa = SETTINGS.whatsapp;
+      box.innerHTML = `<div class="m-empty">Você ainda não está como líder de um GR.<br>Se você lidera um GR, peça para a igreja liberar o seu cadastro aqui.${wa ? `<br><a class="btn btn--white btn--sm" href="${esc(waUrl(wa, 'Olá! Sou líder de GR e quero cadastrar o meu GR no mapa.'))}" target="_blank" rel="noopener">Falar com a igreja</a>` : ''}</div>`;
+      return;
+    }
+    if (grIndex >= grs.length) grIndex = 0;
+    const typeOf = (g) => (r.types || []).find((t) => t.id === g.type_id) || { name: 'GR', color: '#ffffff' };
+    const color = (c) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : '#ffffff');
+
+    const sessaoCaiu = () => { setSession({ email: getSession()?.email }); showLogin('Sua sessão terminou. Entre de novo.', 'ok'); };
+
+    function open(i) {
+      closeGRForm();
+      grIndex = i;
+      const g = grs[i];
+      g.people = g.people || [];
+      const t = typeOf(g);
+      const status = !g.active ? ['wait', 'Escondido pela igreja: não aparece no mapa'] : g.lat == null ? ['wait', 'Falta marcar o ponto: ainda não aparece no mapa'] : ['ok', 'Aparecendo no mapa de GRs'];
+      // sem o ponto no mapa, o que falta é o endereço; com o GR já no mapa, o dia a dia são as pessoas
+      const aba0 = grAba || (g.lat == null ? 'dados' : 'pessoas');
+      box.innerHTML = `
+        ${grs.length > 1 ? `<div class="gr-tipos m-grpick" role="group" aria-label="Qual GR">${grs.map((x, j) => `<button type="button" data-pick="${j}" aria-pressed="${j === i}"><span class="gr-dot" style="--c:${color(typeOf(x).color)}"></span>${esc(typeOf(x).name)}${x.name ? ` · ${esc(x.name)}` : ''}</button>`).join('')}</div>` : ''}
+        <div class="m-grhead">
+          <span class="m-grtype"><span class="gr-dot" style="--c:${color(t.color)}"></span>GR de ${esc(t.name)}</span>
+          <span class="a-badge${status[0] === 'wait' ? ' a-badge--wait' : ''}" data-gr-status>${esc(status[1])}</span>
+        </div>
+        <div class="gr-tipos m-grabas" role="group" aria-label="O que você quer ver">
+          <button type="button" data-aba="pessoas">Pessoas do GR<span class="m-grabas__n" data-gr-n>${g.people.length}</span></button>
+          <button type="button" data-aba="dados">Endereço e horário</button>
+        </div>
+        <div data-aba-pessoas hidden></div>
+        <form novalidate data-gr-form hidden>
+          <div data-gr-fields></div>
+          <div class="m-grfoot">
+            <a class="a-linkbtn" href="../grs/#${esc(g.id)}" target="_blank" rel="noopener" data-gr-see ${g.lat == null || !g.active ? 'hidden' : ''}>Ver no mapa de GRs</a>
+            <button type="submit" class="btn btn--white">Salvar</button>
+          </div>
+        </form>`;
+      box.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => open(+b.dataset.pick)));
+      const form = box.querySelector('[data-gr-form]');
+      const pessoasEl = box.querySelector('[data-aba-pessoas]');
+      let myForm = null;
+
+      // as duas abas ficam montadas: trocar de uma para a outra não perde o que estava escrito
+      function mostrarAba(qual) {
+        box.querySelectorAll('[data-aba]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.aba === qual)));
+        pessoasEl.hidden = qual !== 'pessoas';
+        form.hidden = qual !== 'dados';
+        // o formulário tem um mapa dentro: só é montado quando aparece (um mapa escondido nasce sem tamanho)
+        if (qual === 'dados' && !myForm) { myForm = F.montar(box.querySelector('[data-gr-fields]'), g, { cor: color(t.color) }); grForm = myForm; }
+      }
+      box.querySelectorAll('[data-aba]').forEach((b) => b.addEventListener('click', () => { grAba = b.dataset.aba; mostrarAba(grAba); }));
+      montarPessoas(pessoasEl, g, () => { box.querySelector('[data-gr-n]').textContent = g.people.length; });
+      mostrarAba(aba0);
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const bad = myForm.conferir();
+        if (bad) { toast(bad, true); return; }
+        const btn = form.querySelector('[type="submit"]');
+        btn.disabled = true;
+        btn.textContent = 'Salvando…';
+        try {
+          const res = await rpc('member_gr_save', { p_token: getSession()?.token || '', p: { id: g.id, ...myForm.ler() } });
+          if (!res?.ok) {
+            if (res?.error === 'sessao') { sessaoCaiu(); return; }
+            toast(F.ERROS[res?.error] || 'Não foi possível salvar. Tente de novo.', true);
+            return;
+          }
+          Object.assign(g, res.gr);
+          const shown = g.active && g.lat != null;
+          const st = box.querySelector('[data-gr-status]');
+          st.textContent = !g.active ? 'Escondido pela igreja: não aparece no mapa' : shown ? 'Aparecendo no mapa de GRs' : 'Falta marcar o ponto: ainda não aparece no mapa';
+          st.classList.toggle('a-badge--wait', !shown);
+          box.querySelector('[data-gr-see]').hidden = !shown;
+          toast(shown ? 'Salvo! O seu GR já aparece no mapa.' : g.active ? 'Salvo. Falta marcar o ponto no mapa para o GR aparecer.' : 'Salvo.');
+        } catch {
+          toast(NO_NET, true);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Salvar';
+        }
+      });
+    }
+
+    /* ----- pessoas do GR: o líder coloca os membros e os visitantes do GR dele ----- */
+    function montarPessoas(el, g, aoMudar) {
+      const TIPO = { membro: 'Membro', visitante: 'Visitante' };
+      const ERROS = {
+        nome: 'Escreva o nome da pessoa.',
+        telefone: 'Confira o WhatsApp: escreva com o DDD, por exemplo (92) 99999-9999.',
+        tipo: 'Escolha se a pessoa é membro ou visitante.',
+        cheio: 'A lista deste GR já está com 200 pessoas. Tire quem saiu para colocar mais.',
+        sumiu: 'Essa pessoa já não está na lista.',
+        permissao: 'Você não tem permissão para mexer neste GR.',
+      };
+      let editando = null;   // a pessoa que está no formulário (null = pessoa nova)
+      el.innerHTML = `
+        <p class="m-pessoas__sobre">Coloque aqui quem participa do seu GR: os membros e os visitantes. Só você e a igreja veem esta lista.</p>
+        <form class="m-pessoa-form" novalidate data-p-form>
+          <div class="grf-linha">
+            <label class="a-field"><span>Nome</span>
+              <input type="text" data-p="name" maxlength="80" placeholder="Nome da pessoa" autocomplete="off">
+            </label>
+            <label class="a-field"><span>WhatsApp (opcional)</span>
+              <input type="text" data-p="phone" inputmode="tel" maxlength="16" placeholder="(92) 99999-9999" autocomplete="off">
+            </label>
+          </div>
+          <label class="a-field"><span>Observação (opcional)</span>
+            <input type="text" data-p="note" maxlength="200" placeholder="Ex.: veio com a Carla" autocomplete="off">
+          </label>
+          <div class="m-pessoa-form__fim">
+            <div class="gr-tipos" role="group" aria-label="Membro ou visitante">
+              <button type="button" data-kind="membro">Membro</button>
+              <button type="button" data-kind="visitante">Visitante</button>
+            </div>
+            <span class="m-pessoa-form__btns">
+              <button type="button" class="a-linkbtn" data-p-cancel hidden>Cancelar</button>
+              <button type="submit" class="btn btn--white" data-p-ok>Adicionar</button>
+            </span>
+          </div>
+        </form>
+        <div class="m-pessoas__topo"><h3>Quem está no GR</h3><span data-p-resumo></span></div>
+        <div data-p-lista></div>`;
+      const form = el.querySelector('[data-p-form]');
+      const campo = (k) => form.querySelector(`[data-p="${k}"]`);
+      const okBtn = form.querySelector('[data-p-ok]');
+      const cancelBtn = form.querySelector('[data-p-cancel]');
+      const listaEl = el.querySelector('[data-p-lista]');
+      const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+
+      function porTipo(k) {
+        grKind = k;
+        form.querySelectorAll('[data-kind]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.kind === k)));
+      }
+      function limpar() {
+        editando = null;
+        ['name', 'phone', 'note'].forEach((k) => { campo(k).value = ''; });
+        okBtn.textContent = 'Adicionar';
+        cancelBtn.hidden = true;
+        listaEl.querySelectorAll('.is-edit').forEach((x) => x.classList.remove('is-edit'));
+      }
+      function lista() {
+        const ps = g.people;
+        const mem = ps.filter((x) => x.kind === 'membro').length;
+        el.querySelector('[data-p-resumo]').textContent = ps.length ? `${plural(ps.length, 'pessoa', 'pessoas')} · ${plural(mem, 'membro', 'membros')} · ${plural(ps.length - mem, 'visitante', 'visitantes')}` : '';
+        listaEl.innerHTML = ps.length ? `<ul class="m-pessoas">${ps.map((x) => `
+          <li class="m-pessoa${x.id === editando ? ' is-edit' : ''}" data-pessoa="${esc(x.id)}">
+            <div class="m-pessoa__quem">
+              <strong>${esc(x.name)}</strong>
+              <span class="m-pessoa__tipo m-pessoa__tipo--${x.kind === 'membro' ? 'membro' : 'visitante'}">${TIPO[x.kind] || 'Visitante'}</span>
+            </div>
+            ${x.phone || x.note ? `<div class="m-pessoa__info">${[x.phone ? `<a href="${esc(waUrl(x.phone, ''))}" target="_blank" rel="noopener">${esc(F.foneMasc(x.phone))}</a>` : '', esc(x.note)].filter(Boolean).join(' · ')}</div>` : ''}
+            <div class="m-pessoa__acoes">
+              ${x.kind === 'visitante' ? '<button type="button" data-p-act="virar">Virou membro</button>' : ''}
+              <button type="button" data-p-act="editar">Editar</button>
+              <button type="button" data-p-act="tirar">Tirar do GR</button>
+            </div>
+          </li>`).join('')}</ul>` : '<div class="m-empty">Ainda não tem ninguém na lista. Comece pelo nome da primeira pessoa, aqui em cima.</div>';
+        aoMudar();
+      }
+
+      // manda ao banco e troca a lista pela que o banco devolve; devolve true se deu certo
+      async function mandar(nome, corpo) {
+        try {
+          const res = await rpc(nome, { p_token: getSession()?.token || '', ...corpo });
+          if (!res?.ok) {
+            if (res?.error === 'sessao') { sessaoCaiu(); return false; }
+            toast(ERROS[res?.error] || 'Não foi possível salvar. Tente de novo.', true);
+            if (res?.error !== 'sumiu') return false;
+            // a lista daqui estava velha: busca a de agora
+            const r = await loadMyGRs().catch(() => null);
+            const novo = (r?.grs || []).find((x) => x.id === g.id);
+            if (novo) { g.people = novo.people || []; limpar(); lista(); }
+            return false;
+          }
+          g.people = res.people || [];
+          return true;
+        } catch {
+          toast(NO_NET, true);
+          return false;
+        }
+      }
+
+      campo('phone').addEventListener('input', (e) => { e.target.value = F.foneMasc(e.target.value); });
+      form.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => porTipo(b.dataset.kind)));
+      cancelBtn.addEventListener('click', () => { limpar(); campo('name').focus(); });
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const name = campo('name').value.trim().replace(/\s+/g, ' ');
+        const phone = campo('phone').value.replace(/\D/g, '');
+        if (!name) { toast(ERROS.nome, true); campo('name').focus(); return; }
+        if (phone && !/^\d{10,13}$/.test(phone)) { toast(ERROS.telefone, true); campo('phone').focus(); return; }
+        const era = editando;
+        okBtn.disabled = true;
+        okBtn.textContent = era ? 'Salvando…' : 'Adicionando…';
+        const ok = await mandar('member_gr_person_save', { p: { id: era || '', gr_id: g.id, name, phone, kind: grKind, note: campo('note').value.trim() } });
+        okBtn.disabled = false;
+        if (!el.isConnected) return;
+        if (!ok) { okBtn.textContent = editando ? 'Salvar' : 'Adicionar'; return; }
+        limpar();
+        lista();
+        toast(era ? 'Salvo.' : `${name} está na lista do GR.`);
+        if (!era) campo('name').focus();   // para colocar a próxima pessoa em seguida
+      });
+
+      listaEl.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-p-act]');
+        if (!b) return;
+        const x = g.people.find((y) => y.id === b.closest('[data-pessoa]').dataset.pessoa);
+        if (!x) return;
+        const act = b.dataset.pAct;
+        if (act === 'editar') {
+          editando = x.id;
+          campo('name').value = x.name;
+          campo('phone').value = F.foneMasc(x.phone);
+          campo('note').value = x.note;
+          porTipo(x.kind === 'membro' ? 'membro' : 'visitante');
+          okBtn.textContent = 'Salvar';
+          cancelBtn.hidden = false;
+          listaEl.querySelectorAll('[data-pessoa]').forEach((li) => li.classList.toggle('is-edit', li.dataset.pessoa === x.id));
+          form.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          campo('name').focus({ preventScroll: true });
+          return;
+        }
+        if (act === 'tirar' && !b.classList.contains('is-certeza')) {
+          // primeiro toque pergunta, o segundo tira
+          b.classList.add('is-certeza');
+          b.textContent = 'Tirar mesmo?';
+          setTimeout(() => { if (b.isConnected) { b.classList.remove('is-certeza'); b.textContent = 'Tirar do GR'; } }, 4000);
+          return;
+        }
+        b.disabled = true;
+        const ok = act === 'virar'
+          ? await mandar('member_gr_person_save', { p: { id: x.id, gr_id: g.id, name: x.name, phone: x.phone, kind: 'membro', note: x.note } })
+          : await mandar('member_gr_person_remove', { p_id: x.id });
+        if (!el.isConnected) return;
+        if (!ok) { b.disabled = false; return; }
+        if (editando === x.id) limpar();
+        lista();
+        toast(act === 'virar' ? `${x.name} agora é membro do GR.` : `${x.name} saiu da lista do GR.`);
+      });
+
+      porTipo(grKind);
+      lista();
+    }
+    open(grIndex);
+  }
 
   /* ---------- início: resumo de tudo ---------- */
   async function renderHome() {
