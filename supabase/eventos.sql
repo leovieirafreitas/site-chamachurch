@@ -6,11 +6,13 @@
 -- ticket_accounts    : a conta de quem compra. NÃO é a Área do Membro: é qualquer pessoa,
 --                      de qualquer igreja. Entra com e-mail e senha; o e-mail é confirmado
 --                      por um código de 6 números.
--- ticket_orders      : os pedidos (aguardando, pago, expirado, cancelado) e o Pix do Mercado Pago.
+-- ticket_orders      : os pedidos (aguardando, pago, expirado, cancelado) e a cobrança no Mercado Pago
+--                      (Pix ou cartão de crédito).
 -- ticket_order_items : o que tem em cada pedido.
 -- tickets            : cada ingresso emitido (um por pessoa), criado quando o pedido é pago.
 --                      Cada um tem um código de 12 letras e números, que vai no QR code.
--- ticket_settings    : endereço do serviço de pagamento e prazo do Pix.
+-- ticket_settings    : endereço do serviço de pagamento, prazo do Pix e as regras do cartão (aceita ou não,
+--                      até quantas parcelas).
 --
 -- Quem vê o quê:
 --   visitante (página /eventos) -> só tickets_events() e tickets_event(): o que está publicado.
@@ -18,13 +20,17 @@
 --   admin (painel /admin)       -> tudo, pelas funções admin_ticket_*.
 --   Ninguém lê contas, pedidos ou ingressos direto nas tabelas.
 --
--- Pagamento: Pix pelo Mercado Pago. O banco NÃO guarda as credenciais do Mercado Pago e não fala direto
+-- Pagamento: Pix ou cartão de crédito, pelo Mercado Pago. O banco NÃO guarda as credenciais do Mercado Pago e não fala direto
 --   com ele: quem fala é o serviço de pagamento (pasta pagamento/ do site, no Easypanel), e é lá, nas
 --   variáveis do serviço, que as credenciais ficam. Aqui ficam só o endereço do serviço e a chave que
 --   ele exige de quem o chama (no cofre do Supabase, com o nome pagamento_chave). Os dois são gravados
 --   pelo admin (Eventos e ingressos -> Pagamento -> Ligar). O site nunca vê nada disso.
 --   O pedido só vira "pago" depois que o banco pergunta (pelo serviço) e o Mercado Pago responde que
 --   o valor certo foi pago: o aviso que chega de fora (webhook) só serve de gatilho para essa pergunta.
+--   Cartão: o número do cartão nunca passa por aqui nem pelo site. A pessoa digita no formulário do próprio
+--   Mercado Pago, que devolve um código descartável (token); é esse código que chega ao banco e vai para o
+--   serviço cobrar. O admin escolhe até quantas parcelas; os juros das parcelas são de quem compra (regra
+--   da conta do Mercado Pago), então o valor cobrado aqui é sempre o preço do ingresso.
 --
 -- Ingresso: tem uma página própria (/eventos/ingresso/?c=CODIGO) e um PDF com QR code, montado aqui
 --   mesmo no banco (ticket_pdf_*). O PDF vai anexado no e-mail de confirmação e dá para baixar no site.
@@ -143,6 +149,14 @@ create table if not exists public.ticket_orders (
   gateway_tries    int not null default 0,
   gateway_tried_at timestamptz,
   pix_text         text not null default '',        -- Pix copia e cola
+  pay_method       text not null default '' check (pay_method in ('', 'pix', 'cartao')),   -- como foi (ou está sendo) pago
+  installments     int not null default 0,          -- cartão: em quantas parcelas
+  card_brand       text not null default '',        -- cartão: a bandeira (visa, master, elo...)
+  card_state       text not null default '' check (card_state in ('', 'analise', 'recusado', 'incerto')),   -- cartão: como ficou a última tentativa
+  card_error       text not null default '',        -- cartão: o motivo da última recusa, como o Mercado Pago chama
+  card_tries       int not null default 0,
+  card_tried_at    timestamptz,
+  card_fee_cents   int not null default 0 check (card_fee_cents >= 0),   -- cartão: a taxa do cartão somada ao valor (quando ela fica com quem compra)
   paid_at          timestamptz,
   paid_cents       int,
   checked_at       timestamptz,                     -- última consulta ao Mercado Pago
@@ -193,6 +207,13 @@ create table if not exists public.ticket_settings (
   pix_shape   text not null default 'charges' check (pix_shape in ('charges', 'qr_codes')),       -- sem uso (era do PagBank)
   notify_url  text not null default '' check (char_length(notify_url) <= 600),                    -- sem uso (era do PagBank)
   service_url text not null default '' check (char_length(service_url) <= 300),                   -- endereço do serviço de pagamento
+  card_enabled      boolean not null default false,                                               -- aceita cartão de crédito
+  card_installments int not null default 12 check (card_installments between 1 and 12),           -- até quantas parcelas
+  card_public_key   text not null default '' check (char_length(card_public_key) <= 120),         -- Public Key do Mercado Pago (o formulário do cartão usa no navegador)
+  card_fee_buyer    boolean not null default false,                                               -- a taxa do cartão fica com quem compra (o site soma ao valor)
+  card_fee_bp       int not null default 498 check (card_fee_bp between 0 and 2000),              -- a taxa do Mercado Pago no cartão, em centésimos de 1% (498 = 4,98%)
+  card_rates        jsonb not null default '[]'::jsonb,                                           -- juros que o Mercado Pago soma para quem compra, por número de parcelas (última conferência)
+  card_rates_at     timestamptz,                                                                  -- quando foi essa conferência
   updated_at  timestamptz not null default now()
 );
 insert into public.ticket_settings (id) values (1) on conflict (id) do nothing;
@@ -211,6 +232,26 @@ begin
   end if;
 end;
 $$;
+
+-- instalação feita antes do cartão de crédito: ganha as colunas do cartão
+alter table public.ticket_settings add column if not exists card_enabled boolean not null default false;
+alter table public.ticket_settings add column if not exists card_installments int not null default 12 check (card_installments between 1 and 12);
+alter table public.ticket_settings add column if not exists card_public_key text not null default '' check (char_length(card_public_key) <= 120);
+alter table public.ticket_orders add column if not exists pay_method text not null default '' check (pay_method in ('', 'pix', 'cartao'));
+alter table public.ticket_orders add column if not exists installments int not null default 0;
+alter table public.ticket_orders add column if not exists card_brand text not null default '';
+alter table public.ticket_orders add column if not exists card_state text not null default '' check (card_state in ('', 'analise', 'recusado', 'incerto'));
+alter table public.ticket_orders add column if not exists card_error text not null default '';
+alter table public.ticket_orders add column if not exists card_tries int not null default 0;
+alter table public.ticket_orders add column if not exists card_tried_at timestamptz;
+-- taxa do cartão por conta da igreja ou de quem compra, e os juros das parcelas que o Mercado Pago informa
+alter table public.ticket_orders add column if not exists card_fee_cents int not null default 0 check (card_fee_cents >= 0);
+alter table public.ticket_settings add column if not exists card_fee_buyer boolean not null default false;
+alter table public.ticket_settings add column if not exists card_fee_bp int not null default 498 check (card_fee_bp between 0 and 2000);
+alter table public.ticket_settings add column if not exists card_rates jsonb not null default '[]'::jsonb;
+alter table public.ticket_settings add column if not exists card_rates_at timestamptz;
+-- os pedidos de antes do cartão que têm Pix gerado ficam marcados como Pix
+update public.ticket_orders set pay_method = 'pix' where pay_method = '' and pix_text <> '';
 
 create or replace trigger touch_updated_at before update on public.ticket_events
   for each row execute function public.touch_updated_at();
@@ -1349,6 +1390,39 @@ begin
 end;
 $$;
 
+-- ---------- taxa do cartão por conta de quem compra ----------
+-- Quando o admin escolhe que a taxa do cartão fica com quem compra, o pagamento no cartão sai mais caro.
+-- O valor é aumentado de um jeito que, depois de o Mercado Pago descontar a taxa dele (card_fee_bp, em
+-- centésimos de 1%: 498 = 4,98%), a igreja recebe o valor inteiro do ingresso. Devolve quanto é somado,
+-- em centavos (0 quando a taxa fica com a igreja). No Pix nada muda.
+create or replace function public.ticket_card_fee(p_cents int)
+returns int
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce((
+    select case when s.card_fee_buyer and s.card_fee_bp > 0 and p_cents > 0
+                then (round(p_cents::numeric * 10000 / (10000 - s.card_fee_bp)))::int - p_cents
+                else 0 end
+    from public.ticket_settings s where s.id = 1), 0);
+$$;
+
+-- a tabela de juros que o serviço de pagamento trouxe do Mercado Pago, só com o que interessa:
+-- [{"n": 1, "taxa": 0}, {"n": 2, "taxa": 9.64}, ...] (n = número de parcelas, taxa = % somado para quem compra)
+create or replace function public.ticket_card_rates(p jsonb)
+returns jsonb
+language sql
+immutable
+set search_path = ''
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object('n', (x ->> 'n')::int, 'taxa', (x ->> 'taxa')::numeric) order by (x ->> 'n')::int), '[]'::jsonb)
+  from jsonb_array_elements(case when jsonb_typeof(p) = 'array' then p else '[]'::jsonb end) x
+  where case when (x ->> 'n') ~ '^[0-9]{1,2}$' then (x ->> 'n')::int else 0 end between 1 and 12
+    and (x ->> 'taxa') ~ '^[0-9]{1,3}(\.[0-9]{1,4})?$';
+$$;
+
 -- ---------- pedido em JSON, para quem comprou ----------
 create or replace function public.ticket_order_json(p_order uuid)
 returns json
@@ -1367,6 +1441,26 @@ as $$
     'now', now(),
     'pix', case when o.status = 'aguardando' and o.expires_at > now() and o.pix_text <> '' then o.pix_text end,
     'pix_failed', (o.status = 'aguardando' and o.pix_text = '' and o.gateway_tries > 0),
+    -- como foi (ou está sendo) pago: pix ou cartao; no cartão, em quantas parcelas
+    'method', o.pay_method,
+    'installments', o.installments,
+    -- cartão: como ficou a última tentativa (analise, recusado, incerto) e o motivo da recusa
+    'card_state', case when o.status = 'aguardando' then o.card_state else '' end,
+    'card_error', case when o.status = 'aguardando' then o.card_error else '' end,
+    -- quantos segundos esperar antes de tentar de novo, quando a última tentativa ficou sem resposta
+    'card_wait', case when o.status = 'aguardando' and o.card_state = 'incerto' and o.card_tried_at > now() - interval '45 seconds'
+                      then ceil(extract(epoch from (o.card_tried_at + interval '45 seconds' - now())))::int else 0 end,
+    -- cartão: a taxa do cartão que entrou no pagamento deste pedido (pago ou em análise), quando ela fica com quem compra
+    'fee_cents', case when o.pay_method = 'cartao' and (o.status = 'pago' or (o.status = 'aguardando' and o.card_state = 'analise'))
+                      then o.card_fee_cents else 0 end,
+    -- o cartão está sendo oferecido neste pedido? Vai a Public Key do Mercado Pago (pública), o máximo de parcelas,
+    -- a taxa do cartão por conta de quem compra (fee_cents; 0 quando fica com a igreja) e o valor cobrado no cartão (cents)
+    'card', (select case when s.card_enabled and s.card_public_key <> '' and s.service_url <> ''
+                              and o.status = 'aguardando' and o.expires_at > now() and o.total_cents > 0
+                         then json_build_object('key', s.card_public_key, 'max', s.card_installments,
+                                                'fee_cents', public.ticket_card_fee(o.total_cents),
+                                                'cents', o.total_cents + public.ticket_card_fee(o.total_cents)) end
+             from public.ticket_settings s where s.id = 1),
     'event', (select json_build_object(
                 'slug', e.slug, 'title', e.title, 'cover_url', e.cover_url,
                 'starts_at', e.starts_at, 'ends_at', e.ends_at, 'when_text', e.when_text,
@@ -1443,6 +1537,8 @@ begin
          || public.html_esc(concat_ws(' · ', nullif(e.venue, ''), nullif(e.address, ''))) else '' end
     || '<br><span style="color:#555555;">Pedido:</span> ' || o.code
     || case when o.total_cents > 0 then ' · ' || public.ticket_money(o.total_cents) else '' end
+    || case when o.total_cents > 0 and o.pay_method = 'cartao' and o.card_fee_cents > 0
+            then ' + ' || public.ticket_money(o.card_fee_cents) || ' de taxa do cartão' else '' end
     || '</div>'
     || case when v_pdf is not null
          then case when v_n = 1 then 'O ingresso está em anexo, em PDF, com o QR code.'
@@ -1461,6 +1557,8 @@ begin
     || case when e.venue <> '' or e.address <> '' then E'\nOnde: ' || concat_ws(' · ', nullif(e.venue, ''), nullif(e.address, '')) else '' end
     || E'\nPedido: ' || o.code
     || case when o.total_cents > 0 then ' · ' || public.ticket_money(o.total_cents) else '' end
+    || case when o.total_cents > 0 and o.pay_method = 'cartao' and o.card_fee_cents > 0
+            then ' + ' || public.ticket_money(o.card_fee_cents) || ' de taxa do cartão' else '' end
     || E'\n\n' || case when v_pdf is null then ''
                        when v_n = 1 then 'O ingresso está em anexo, em PDF, com o QR code. '
                        else 'Os ingressos estão em anexo, em PDF: um por página, cada um com o seu QR code. ' end
@@ -1501,7 +1599,8 @@ begin
     set status = 'pago', paid_at = coalesce(p_at, now()), paid_cents = p_cents, final_at = now(),
         gateway = coalesce(nullif(p_gateway, ''), gateway),
         gateway_charge = coalesce(nullif(p_charge, ''), gateway_charge),
-        gateway_error = ''
+        gateway_error = '', card_state = '', card_error = '',
+        card_fee_cents = case when pay_method = 'cartao' and coalesce(p_gateway, '') <> 'manual' then card_fee_cents else 0 end
     where id = o.id;
   -- um ingresso por pessoa (se o pedido já tinha ingressos, de uma confirmação desfeita, eles voltam a valer)
   if exists (select 1 from public.tickets t where t.order_id = o.id) then
@@ -1575,6 +1674,18 @@ begin
           return;
         end if;
       end if;
+      -- cartão que estava em análise e o Mercado Pago acabou recusando: a pessoa pode pagar de outro jeito.
+      -- Os ingressos ficam reservados para ela por mais 30 minutos, no máximo.
+      if v ->> 'ok' = 'true' and o.pay_method = 'cartao' and o.card_state = 'analise'
+         and v ->> 'status' in ('failed', 'canceled', 'expired', 'refunded', 'charged_back') then
+        update public.ticket_orders
+          set card_state = 'recusado',
+              card_error = left(coalesce(nullif(v ->> 'pay_detail', ''), v ->> 'status_detail', ''), 60),
+              gateway_order = '', gateway_charge = '',
+              expires_at = least(expires_at, now() + interval '30 minutes')
+          where id = o.id;
+        return;
+      end if;
     end if;
   end if;
 
@@ -1586,6 +1697,88 @@ begin
       set status = case when status = 'aguardando' then 'expirado' else status end,
           final_at = case when (o.expires_at + interval '2 minutes' <= now() and v_http = 200)
                             or o.expires_at + interval '1 day' <= now() then now() else final_at end
+      where id = o.id;
+  end if;
+end;
+$$;
+
+-- ---------- uma cobrança do Mercado Pago que o banco não tinha registrado no pedido ----------
+-- Acontece quando a resposta de uma cobrança no cartão se perde no caminho: o cartão foi cobrado e o banco
+-- não ficou sabendo. O serviço de pagamento (e o aviso do Mercado Pago) trazem o código da cobrança e o
+-- código do pedido; aqui o banco pergunta ao Mercado Pago por aquela cobrança e, se ela é mesmo deste
+-- pedido e o valor inteiro foi pago, o pedido vira pago. Vale a mesma regra de sempre: só a resposta do
+-- Mercado Pago confirma um pagamento.
+create or replace function public.ticket_order_adopt(p_order uuid, p_gid text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  o      public.ticket_orders;
+  g      record;
+  r      record;
+  v      jsonb;
+  v_paid int;
+  v_card boolean;
+begin
+  -- se outro pedido igual já está mexendo neste, não espera nem repete
+  select * into o from public.ticket_orders where id = p_order for update skip locked;
+  if o.id is null or o.gateway_order = p_gid or p_gid !~ '^ORD[0-9A-Z]{8,60}$' then
+    return;
+  end if;
+  -- no máximo uma pergunta dessas a cada 3 segundos por pedido
+  if o.checked_at is not null and o.checked_at > now() - interval '3 seconds' then
+    return;
+  end if;
+  select * into g from public.ticket_gateway_service();
+  if g.url is null or g.chave is null then
+    return;
+  end if;
+  select * into r from public.ticket_http('GET', g.url || '/pedido/' || p_gid, g.chave, null, 8000);
+  update public.ticket_orders set checked_at = now() where id = o.id;
+  if r.status <> 200 then
+    return;
+  end if;
+  v := coalesce(public.ticket_jsonb(r.content), '{}'::jsonb);
+  -- a cobrança tem de ser deste pedido (o Mercado Pago guarda o código do pedido junto com ela)
+  if v ->> 'ok' is distinct from 'true' or upper(coalesce(v ->> 'ref', '')) <> o.code then
+    return;
+  end if;
+  v_card := (v ->> 'type' = 'credit_card');
+  if v ->> 'status' = 'processed' then
+    v_paid := case when (v ->> 'paid_cents') ~ '^[0-9]{1,9}$' then (v ->> 'paid_cents')::int else 0 end;
+    if v_paid < o.total_cents then
+      return;
+    end if;
+    if o.status = 'pago' then
+      -- o pedido já estava pago por outro caminho: este é um segundo pagamento, e o admin precisa devolver
+      update public.ticket_orders
+        set note = left(btrim(note || ' ATENÇÃO: chegou um segundo pagamento deste pedido (' || p_gid || '). Devolva o valor no painel do Mercado Pago.'), 300)
+        where id = o.id and position(p_gid in note) = 0;
+      return;
+    end if;
+    update public.ticket_orders
+      set gateway_order = p_gid, gateway_env = coalesce(nullif(v ->> 'env', ''), 'producao'), pix_text = '', final_at = null,
+          pay_method = case when v_card then 'cartao' when v ->> 'type' = 'bank_transfer' then 'pix' else pay_method end,
+          installments = case when v_card and (v ->> 'installments') ~ '^[0-9]{1,2}$' then (v ->> 'installments')::int else installments end,
+          card_brand = case when v_card then left(coalesce(v ->> 'method', ''), 32) else card_brand end,
+          -- a taxa do cartão por conta de quem compra: o que foi cobrado além do valor do pedido (sem os juros das parcelas)
+          card_fee_cents = case when v_card and (v ->> 'total_cents') ~ '^[0-9]{1,9}$' then greatest((v ->> 'total_cents')::int - o.total_cents, 0) else 0 end
+      where id = o.id;
+    perform public.ticket_order_paid(o.id, 'mercadopago', coalesce(v ->> 'payment_id', ''), v_paid,
+      case when (v ->> 'paid_at') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' then (v ->> 'paid_at')::timestamptz else now() end);
+  elsif v_card and o.status = 'aguardando' and o.gateway_order = ''
+        and v ->> 'status' in ('processing', 'in_review', 'action_required') then
+    -- cobrança no cartão que ainda está em análise: o pedido passa a acompanhar essa cobrança
+    update public.ticket_orders
+      set gateway = 'mercadopago', gateway_order = p_gid, gateway_charge = coalesce(v ->> 'payment_id', ''),
+          gateway_env = coalesce(nullif(v ->> 'env', ''), 'producao'), gateway_error = '',
+          pay_method = 'cartao', card_state = 'analise', card_error = '', pix_text = '',
+          installments = case when (v ->> 'installments') ~ '^[0-9]{1,2}$' then (v ->> 'installments')::int else installments end,
+          card_brand = left(coalesce(v ->> 'method', ''), 32),
+          card_fee_cents = case when (v ->> 'total_cents') ~ '^[0-9]{1,9}$' then greatest((v ->> 'total_cents')::int - o.total_cents, 0) else card_fee_cents end,
+          expires_at = greatest(expires_at, now() + interval '48 hours')
       where id = o.id;
   end if;
 end;
@@ -2136,6 +2329,12 @@ begin
   if o.status <> 'aguardando' or o.pix_text <> '' then
     return json_build_object('ok', true, 'order', public.ticket_order_json(o.id));
   end if;
+  -- cartão em análise no Mercado Pago, ou tentativa no cartão que ficou sem resposta agora há pouco:
+  -- não gera um Pix por cima (a pessoa poderia pagar duas vezes)
+  if o.card_state = 'analise'
+     or (o.card_state = 'incerto' and o.card_tried_at is not null and o.card_tried_at > now() - interval '45 seconds') then
+    return json_build_object('ok', false, 'error', 'aguarde', 'order', public.ticket_order_json(o.id));
+  end if;
   -- menos de 1 minuto de prazo: não dá tempo de pagar
   if o.expires_at <= now() + interval '60 seconds' then
     update public.ticket_orders set status = 'expirado', final_at = now() where id = o.id;
@@ -2177,9 +2376,185 @@ begin
         gateway_order = v ->> 'id',
         gateway_charge = coalesce(v ->> 'payment_id', ''),
         expires_at = v_exp,
-        gateway_tries = gateway_tries + 1, gateway_tried_at = now(), gateway_error = ''
+        gateway_tries = gateway_tries + 1, gateway_tried_at = now(), gateway_error = '',
+        pay_method = 'pix', card_state = '', card_error = '', card_fee_cents = 0
     where id = o.id;
   return json_build_object('ok', true, 'order', public.ticket_order_json(o.id));
+end;
+$$;
+
+-- paga o pedido no cartão de crédito.
+-- p_card: { token, method, installments, doc, device }
+--   token        o código descartável que o formulário do Mercado Pago devolve (o número do cartão nunca chega aqui)
+--   method       a bandeira, como o Mercado Pago chama (visa, master, elo...)
+--   installments em quantas parcelas (de 1 até o máximo que o admin escolheu)
+--   doc          CPF ou CNPJ do titular do cartão (o formulário pede); sem ele, vai o CPF de quem compra
+--   device       identificação do aparelho que o formulário gera (ajuda o Mercado Pago a aprovar)
+-- Devolve:
+--   ok true                     pago (order.status = pago), ou em análise no Mercado Pago (pending = true)
+--   error recusado + detail     o cartão foi recusado e nada foi cobrado; detail é o motivo
+--   error incerto               não houve resposta: o banco confere sozinho e a pessoa espera um pouco
+--   error aguarde               tentativa em cima da outra
+--   outros erros                cartao_desligado, cartao_dados, parcelas, valor_mudou, cartao_tentativas,
+--                               cartao_indisponivel, pagamento_indisponivel, sessao, pedido
+-- O valor cobrado é o do pedido, mais a taxa do cartão quando o admin escolheu que ela fica com quem compra.
+-- p_card.cents é o valor que a página mostrou para a pessoa: se não bate com o valor de agora (o admin mudou
+-- a taxa nesse meio tempo), nada é cobrado (valor_mudou) e a página mostra o valor novo.
+create or replace function public.ticket_order_card(p_token text, p_code text, p_card json)
+returns json
+language plpgsql
+security definer
+set search_path = ''
+set statement_timeout = '55s'
+as $$
+declare
+  v_acc  uuid := public.ticket_account_from_token(p_token);
+  c      jsonb := coalesce(p_card::jsonb, '{}'::jsonb);
+  o      public.ticket_orders;
+  s      public.ticket_settings;
+  g      record;
+  r      record;
+  v      jsonb;
+  v_tok  text := btrim(coalesce(c ->> 'token', ''));
+  v_met  text := lower(btrim(coalesce(c ->> 'method', '')));
+  v_par  text := btrim(coalesce(c ->> 'installments', ''));
+  v_doc  text := regexp_replace(coalesce(c ->> 'doc', ''), '[^0-9]', '', 'g');
+  v_dev  text := btrim(coalesce(c ->> 'device', ''));
+  v_show text := btrim(coalesce(c ->> 'cents', ''));
+  v_fee  int;
+  v_st   text;
+  v_det  text;
+  v_paid int;
+  v_unk  boolean;
+begin
+  if v_acc is null then
+    return json_build_object('ok', false, 'error', 'sessao');
+  end if;
+  select * into o from public.ticket_orders x
+    where x.code = upper(btrim(coalesce(p_code, ''))) and x.account_id = v_acc
+    for update;
+  if o.id is null then
+    return json_build_object('ok', false, 'error', 'pedido');
+  end if;
+  -- já pago, cancelado ou vencido; ou já tem uma cobrança no cartão em análise: devolve como está
+  if o.status <> 'aguardando' or o.total_cents <= 0 or o.card_state = 'analise' then
+    return json_build_object('ok', true, 'pending', (o.status = 'aguardando' and o.card_state = 'analise'),
+                             'order', public.ticket_order_json(o.id));
+  end if;
+  select * into s from public.ticket_settings x where x.id = 1;
+  if not s.card_enabled or s.card_public_key = '' then
+    return json_build_object('ok', false, 'error', 'cartao_desligado', 'order', public.ticket_order_json(o.id));
+  end if;
+  -- menos de 1 minuto de prazo: não dá tempo de cobrar
+  if o.expires_at <= now() + interval '60 seconds' then
+    update public.ticket_orders set status = 'expirado', final_at = case when gateway_order = '' then now() else final_at end where id = o.id;
+    return json_build_object('ok', true, 'order', public.ticket_order_json(o.id));
+  end if;
+  if v_tok !~ '^[A-Za-z0-9_-]{16,128}$' or v_met !~ '^[a-z0-9_]{2,32}$' or v_par !~ '^[0-9]{1,2}$' then
+    return json_build_object('ok', false, 'error', 'cartao_dados', 'order', public.ticket_order_json(o.id));
+  end if;
+  if v_par::int not between 1 and s.card_installments then
+    return json_build_object('ok', false, 'error', 'parcelas', 'max', s.card_installments, 'order', public.ticket_order_json(o.id));
+  end if;
+  -- a pessoa só é cobrada pelo valor que viu na tela
+  v_fee := public.ticket_card_fee(o.total_cents);
+  if (v_show = '' and v_fee > 0) or (v_show <> '' and v_show <> (o.total_cents + v_fee)::text) then
+    return json_build_object('ok', false, 'error', 'valor_mudou', 'order', public.ticket_order_json(o.id));
+  end if;
+  if length(v_doc) not in (11, 14) then
+    v_doc := '';
+  end if;
+  if v_dev !~ '^[A-Za-z0-9:._-]{8,200}$' then
+    v_dev := '';
+  end if;
+  if o.card_tries >= 8 then
+    return json_build_object('ok', false, 'error', 'cartao_tentativas', 'order', public.ticket_order_json(o.id));
+  end if;
+  -- uma tentativa de cada vez; depois de uma tentativa sem resposta, espera o banco conferir (45 segundos)
+  if o.card_tried_at is not null and o.card_tried_at > now() - (case when o.card_state = 'incerto' then interval '45 seconds' else interval '3 seconds' end) then
+    return json_build_object('ok', false, 'error', 'aguarde', 'order', public.ticket_order_json(o.id));
+  end if;
+  select * into g from public.ticket_gateway_service();
+  if g.url is null or g.chave is null then
+    return json_build_object('ok', false, 'error', 'pagamento_indisponivel', 'order', public.ticket_order_json(o.id));
+  end if;
+
+  -- o pedido tem um Pix gerado: confere antes se ele não acabou de ser pago
+  if o.gateway_order <> '' then
+    perform public.ticket_order_sync(o.id, 0);
+    select * into o from public.ticket_orders x where x.id = o.id;
+    if o.status <> 'aguardando' then
+      return json_build_object('ok', true, 'order', public.ticket_order_json(o.id));
+    end if;
+  end if;
+
+  -- "cancel": o Pix aberto deste pedido. O serviço encerra esse Pix no Mercado Pago antes de cobrar o
+  -- cartão, para ninguém pagar duas vezes.
+  select * into r from public.ticket_http('POST', g.url || '/cartao', g.chave,
+    (public.ticket_gateway_body(o.id, 0) - 'minutes'
+     || jsonb_build_object('cents', o.total_cents + v_fee,
+                           'try', o.card_tries, 'token', v_tok, 'method', v_met, 'installments', v_par::int,
+                           'doc', v_doc, 'device', v_dev,
+                           'cancel', case when o.gateway_order ~ '^ORD[0-9A-Z]{8,60}$' then o.gateway_order else '' end))::text,
+    45000);
+  v := coalesce(public.ticket_jsonb(r.content), '{}'::jsonb);
+  v_st := coalesce(v ->> 'status', '');
+  v_det := left(coalesce(v ->> 'status_detail', ''), 60);
+
+  -- o serviço não deu uma resposta que decide
+  if r.status <> 200 or v ->> 'ok' is distinct from 'true' or v_st = '' then
+    -- sem resposta (ou resposta "não sei"): pode ser que o cartão tenha sido cobrado. O banco confere sozinho
+    -- (o serviço manda conferir em seguida) e a pessoa espera antes de tentar de novo.
+    v_unk := (r.status = 0 or r.status >= 500 or v ->> 'incerto' = 'true');
+    update public.ticket_orders
+      set card_tries = card_tries + 1, card_tried_at = now(),
+          card_state = case when v_unk then 'incerto' else card_state end,
+          gateway_error = left(case
+            when r.status = 0 then 'Cartão: o serviço de pagamento não respondeu (' || r.content || ').'
+            when r.status in (401, 403) then 'Cartão: o serviço de pagamento recusou a chave do banco. No admin, abra Pagamento e clique em Ligar de novo.'
+            when coalesce(v ->> 'erro', '') <> '' then 'Cartão: ' || (v ->> 'erro')
+            else 'Cartão: HTTP ' || r.status || ': ' || regexp_replace(r.content, '\s+', ' ', 'g') end, 600)
+      where id = o.id;
+    return json_build_object('ok', false, 'error', case when v_unk then 'incerto' else 'cartao_indisponivel' end,
+                             'order', public.ticket_order_json(o.id));
+  end if;
+
+  -- o Pix deste pedido já tinha sido pago (o serviço viu isso ao tentar encerrar o Pix): nada foi cobrado no cartão
+  if v_st = 'ja_pago' then
+    perform public.ticket_order_sync(o.id, 0);
+    return json_build_object('ok', true, 'order', public.ticket_order_json(o.id));
+  end if;
+
+  -- recusado: nada foi cobrado. O Pix antigo (se havia) foi encerrado, então a pessoa escolhe de novo como pagar.
+  if v_st in ('failed', 'canceled', 'expired', 'refunded', 'charged_back') or coalesce(v ->> 'id', '') = '' then
+    update public.ticket_orders
+      set card_tries = card_tries + 1, card_tried_at = now(), card_state = 'recusado', card_error = v_det,
+          pay_method = 'cartao', installments = v_par::int, card_brand = left(v_met, 32), card_fee_cents = 0,
+          pix_text = '', gateway_order = '', gateway_charge = '', gateway_error = ''
+      where id = o.id;
+    return json_build_object('ok', false, 'error', 'recusado', 'detail', v_det, 'order', public.ticket_order_json(o.id));
+  end if;
+
+  -- a cobrança existe no Mercado Pago: o pedido passa a acompanhar essa cobrança
+  update public.ticket_orders
+    set card_tries = card_tries + 1, card_tried_at = now(), card_state = 'analise', card_error = '',
+        pay_method = 'cartao', installments = v_par::int, card_brand = left(coalesce(nullif(v ->> 'method', ''), v_met), 32),
+        card_fee_cents = v_fee,
+        pix_text = '', gateway = 'mercadopago', gateway_env = coalesce(nullif(v ->> 'env', ''), 'producao'),
+        gateway_order = v ->> 'id', gateway_charge = coalesce(v ->> 'payment_id', ''), gateway_error = ''
+    where id = o.id;
+  -- aprovado: cobrança "processed", deste pedido, com o valor inteiro pago (a taxa do cartão e os juros das parcelas vêm a mais)
+  v_paid := case when (v ->> 'paid_cents') ~ '^[0-9]{1,9}$' then (v ->> 'paid_cents')::int else 0 end;
+  if v_st = 'processed' and upper(coalesce(v ->> 'ref', '')) = o.code and v_paid >= o.total_cents + v_fee then
+    perform public.ticket_order_paid(o.id, 'mercadopago', coalesce(v ->> 'payment_id', ''), v_paid, now());
+    return json_build_object('ok', true, 'order', public.ticket_order_json(o.id));
+  end if;
+  -- em análise no Mercado Pago (pode levar de minutos a 2 dias úteis): os ingressos ficam reservados enquanto isso,
+  -- e a conferência de minuto em minuto fecha o pedido quando o Mercado Pago decidir
+  update public.ticket_orders
+    set expires_at = greatest(expires_at, now() + interval '48 hours'), checked_at = now()
+    where id = o.id;
+  return json_build_object('ok', true, 'pending', true, 'order', public.ticket_order_json(o.id));
 end;
 $$;
 
@@ -2350,16 +2725,22 @@ set search_path = ''
 set statement_timeout = '20s'
 as $$
 declare
-  v_gid text := left(coalesce($1 ->> 'id', ''), 80);
+  v_gid text := upper(left(coalesce($1 ->> 'id', ''), 80));
   v_ref text := upper(left(coalesce($1 ->> 'ref', ''), 40));
-  v_id  uuid;
+  o     public.ticket_orders;
 begin
-  select o.id into v_id from public.ticket_orders o
-    where (v_gid <> '' and o.gateway_order = v_gid) or (v_ref <> '' and o.code = v_ref)
-    order by (o.gateway_order = v_gid) desc
+  select x.* into o from public.ticket_orders x
+    where (v_gid <> '' and x.gateway_order = v_gid) or (v_ref <> '' and x.code = v_ref)
+    order by (x.gateway_order = v_gid) desc
     limit 1;
-  if v_id is not null then
-    perform public.ticket_order_sync(v_id, 2);
+  if o.id is null then
+    return json_build_object('ok', true);
+  end if;
+  if o.gateway_order = v_gid or v_gid !~ '^ORD[0-9A-Z]{8,60}$' then
+    perform public.ticket_order_sync(o.id, 2);
+  else
+    -- aviso de uma cobrança que o banco não tinha registrado neste pedido (o pedido foi achado pelo código dele)
+    perform public.ticket_order_adopt(o.id, v_gid);
   end if;
   return json_build_object('ok', true);
 end;
@@ -2638,6 +3019,9 @@ begin
           'buyer_cpf', case when o.buyer_cpf ~ '^[0-9]{11}$' then '***.' || substr(o.buyer_cpf, 4, 3) || '.' || substr(o.buyer_cpf, 7, 3) || '-**' else '' end,
           'gateway', o.gateway, 'gateway_env', o.gateway_env, 'gateway_order', o.gateway_order,
           'gateway_error', o.gateway_error, 'email_sent', o.email_sent_at is not null, 'note', o.note,
+          'pay_method', o.pay_method, 'installments', o.installments, 'card_brand', o.card_brand,
+          'card_state', o.card_state, 'card_error', o.card_error,
+          'card_fee_cents', case when o.pay_method = 'cartao' and (o.status = 'pago' or o.card_state = 'analise') then o.card_fee_cents else 0 end,
           'items', (select coalesce(json_agg(json_build_object(
                       'name', i.type_name, 'quantity', i.quantity, 'unit_cents', i.unit_cents) order by i.position), '[]'::json)
                     from public.ticket_order_items i where i.order_id = o.id),
@@ -2882,13 +3266,19 @@ begin
   select * into s from public.ticket_settings x where x.id = 1;
   return json_build_object(
     'ok', true, 'pix_minutes', greatest(s.pix_minutes, 30), 'service_url', s.service_url,
+    'card_enabled', s.card_enabled, 'card_installments', s.card_installments, 'card_ready', (s.card_public_key <> ''),
+    -- quem paga a taxa do cartão (true = quem compra) e de quanto é a taxa, em centésimos de 1%
+    'card_fee_buyer', s.card_fee_buyer, 'card_fee_bp', s.card_fee_bp,
+    -- os juros das parcelas, como o Mercado Pago informou na última conferência (taxa 0 = sem juros para quem compra)
+    'card_rates', s.card_rates, 'card_rates_at', s.card_rates_at,
     'linked', (s.service_url <> '' and exists (select 1 from vault.decrypted_secrets d
                  where d.name = 'pagamento_chave' and btrim(coalesce(d.decrypted_secret, '')) <> '')),
     'cron', exists (select 1 from pg_extension x where x.extname = 'pg_cron'));
 end;
 $$;
 
--- guarda o que vier: o prazo do Pix (pix_minutes) e/ou a ligação com o serviço de pagamento
+-- guarda o que vier: o prazo do Pix (pix_minutes), o cartão (card_enabled, card_installments), quem paga a
+-- taxa do cartão (card_fee_buyer, com a taxa em card_fee_bp) e/ou a ligação com o serviço de pagamento
 -- (service_url + service_key; a chave vai direto para o cofre). Quem manda a ligação é o próprio serviço,
 -- em nome do admin que clicou em "Ligar": a chave nunca passa pelo navegador.
 create or replace function public.admin_ticket_gateway_save(p json)
@@ -2896,19 +3286,60 @@ returns json
 language plpgsql
 security definer
 set search_path = ''
+set statement_timeout = '30s'
 as $$
 declare
-  v     jsonb := coalesce(p::jsonb, '{}'::jsonb);
-  v_min text := btrim(coalesce(v ->> 'pix_minutes', ''));
-  v_url text := regexp_replace(btrim(coalesce(v ->> 'service_url', '')), '/+$', '');
-  v_key text := btrim(coalesce(v ->> 'service_key', ''));
-  v_sid uuid;
+  v      jsonb := coalesce(p::jsonb, '{}'::jsonb);
+  v_min  text := btrim(coalesce(v ->> 'pix_minutes', ''));
+  v_url  text := regexp_replace(btrim(coalesce(v ->> 'service_url', '')), '/+$', '');
+  v_key  text := btrim(coalesce(v ->> 'service_key', ''));
+  v_card text := lower(btrim(coalesce(v ->> 'card_enabled', '')));
+  v_inst text := btrim(coalesce(v ->> 'card_installments', ''));
+  v_fbuy text := lower(btrim(coalesce(v ->> 'card_fee_buyer', '')));
+  v_fbp  text := btrim(coalesce(v ->> 'card_fee_bp', ''));
+  v_pub  text;
+  v_sid  uuid;
+  g      record;
+  r      record;
+  c      jsonb;
 begin
   if not coalesce(public.is_admin(), false) then
     return json_build_object('ok', false, 'error', 'permissao');
   end if;
   if v ? 'pix_minutes' and (v_min !~ '^[0-9]{2,4}$' or v_min::int not between 30 and 1440) then
     return json_build_object('ok', false, 'error', 'prazo');
+  end if;
+  if v ? 'card_installments' and (v_inst !~ '^[0-9]{1,2}$' or v_inst::int not between 1 and 12) then
+    return json_build_object('ok', false, 'error', 'parcelas');
+  end if;
+  if v ? 'card_enabled' and v_card not in ('true', 'false') then
+    return json_build_object('ok', false, 'error', 'cartao');
+  end if;
+  -- taxa do cartão: de 0 a 20%; para ficar com quem compra, tem de ser maior que zero
+  if (v ? 'card_fee_buyer' and v_fbuy not in ('true', 'false'))
+     or (v ? 'card_fee_bp' and (v_fbp !~ '^[0-9]{1,4}$' or v_fbp::int not between 0 and 2000)) then
+    return json_build_object('ok', false, 'error', 'taxa');
+  end if;
+  if v_fbuy = 'true' and (case when v ? 'card_fee_bp' then v_fbp::int
+                               else (select s.card_fee_bp from public.ticket_settings s where s.id = 1) end) < 1 then
+    return json_build_object('ok', false, 'error', 'taxa');
+  end if;
+  -- ligar o cartão: o formulário do cartão precisa da Public Key do Mercado Pago, que fica no serviço de
+  -- pagamento. O banco pega de lá agora; se o serviço não tem, o cartão não liga.
+  if v_card = 'true' then
+    select * into g from public.ticket_gateway_service();
+    if g.url is null or g.chave is null then
+      return json_build_object('ok', false, 'error', 'desligado');
+    end if;
+    select * into r from public.ticket_http('GET', g.url || '/conta', g.chave, null, 20000);
+    c := coalesce(public.ticket_jsonb(r.content), '{}'::jsonb);
+    if r.status <> 200 or c ->> 'ok' is distinct from 'true' then
+      return json_build_object('ok', false, 'error', case when c ->> 'erro' = 'token' then 'token' else 'servico' end);
+    end if;
+    v_pub := coalesce(c ->> 'public_key', '');
+    if v_pub !~ '^[A-Za-z0-9_-]{20,120}$' then
+      return json_build_object('ok', false, 'error', 'cartao_chave');
+    end if;
   end if;
   if v ? 'service_url' or v ? 'service_key' then
     if v_url !~ '^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$' or length(v_url) > 300 then
@@ -2928,12 +3359,31 @@ begin
   if v ? 'pix_minutes' then
     update public.ticket_settings set pix_minutes = v_min::int where id = 1;
   end if;
+  if v ? 'card_installments' then
+    update public.ticket_settings set card_installments = v_inst::int where id = 1;
+  end if;
+  if v ? 'card_fee_bp' then
+    update public.ticket_settings set card_fee_bp = v_fbp::int where id = 1;
+  end if;
+  if v ? 'card_fee_buyer' then
+    update public.ticket_settings set card_fee_buyer = (v_fbuy = 'true') where id = 1;
+  end if;
+  if v_card = 'true' then
+    update public.ticket_settings set card_enabled = true, card_public_key = v_pub where id = 1;
+    -- o serviço trouxe também os juros das parcelas, como estão hoje na conta do Mercado Pago
+    if jsonb_typeof(c -> 'juros') = 'array' and jsonb_array_length(public.ticket_card_rates(c -> 'juros')) > 0 then
+      update public.ticket_settings set card_rates = public.ticket_card_rates(c -> 'juros'), card_rates_at = now() where id = 1;
+    end if;
+  elsif v_card = 'false' then
+    update public.ticket_settings set card_enabled = false where id = 1;
+  end if;
   return json_build_object('ok', true);
 end;
 $$;
 
 -- testa o pagamento de ponta a ponta: o banco chama o serviço, e o serviço pergunta ao Mercado Pago
--- se as credenciais valem e se a conta aceita Pix (tem chave Pix cadastrada).
+-- se as credenciais valem e se a conta aceita Pix (tem chave Pix cadastrada). Traz também os juros das
+-- parcelas, como estão hoje na conta do Mercado Pago ("rates"), e guarda para a tela do admin.
 create or replace function public.admin_ticket_gateway_test()
 returns json
 language plpgsql
@@ -2956,8 +3406,19 @@ begin
   select * into r from public.ticket_http('GET', g.url || '/conta', g.chave, null, 20000);
   v := coalesce(public.ticket_jsonb(r.content), '{}'::jsonb);
   if r.status = 200 and v ->> 'ok' = 'true' then
+    -- a Public Key guardada aqui acompanha a do serviço (se a credencial for trocada lá, o teste atualiza aqui)
+    if coalesce(v ->> 'public_key', '') ~ '^[A-Za-z0-9_-]{20,120}$' then
+      update public.ticket_settings set card_public_key = v ->> 'public_key'
+        where id = 1 and card_public_key is distinct from (v ->> 'public_key');
+    end if;
+    if jsonb_typeof(v -> 'juros') = 'array' and jsonb_array_length(public.ticket_card_rates(v -> 'juros')) > 0 then
+      update public.ticket_settings set card_rates = public.ticket_card_rates(v -> 'juros'), card_rates_at = now() where id = 1;
+    end if;
     return json_build_object('ok', true, 'env', coalesce(v ->> 'env', ''), 'account', coalesce(v ->> 'conta', ''),
-                             'pix', case v ->> 'pix' when 'true' then true when 'false' then false end);
+                             'pix', case v ->> 'pix' when 'true' then true when 'false' then false end,
+                             'card', (v ->> 'cartao' = 'true'),
+                             'rates', (select s.card_rates from public.ticket_settings s where s.id = 1),
+                             'rates_at', (select s.card_rates_at from public.ticket_settings s where s.id = 1));
   end if;
   -- "detail": o motivo que o serviço deu (ex.: o Mercado Pago não respondeu), para o admin entender
   return json_build_object('ok', false, 'http', r.status,
@@ -2992,6 +3453,8 @@ revoke execute on function public.ticket_gateway_service() from public, anon, au
 revoke execute on function public.ticket_http(text, text, text, text, int) from public, anon, authenticated;
 revoke execute on function public.ticket_jsonb(text) from public, anon, authenticated;
 revoke execute on function public.ticket_gateway_body(uuid, int) from public, anon, authenticated;
+revoke execute on function public.ticket_card_fee(int) from public, anon, authenticated;
+revoke execute on function public.ticket_card_rates(jsonb) from public, anon, authenticated;
 revoke execute on function public.ticket_url(text) from public, anon, authenticated;
 revoke execute on function public.ticket_code_fmt(text) from public, anon, authenticated;
 revoke execute on function public.ticket_qr(text) from public, anon, authenticated;
@@ -3011,6 +3474,7 @@ revoke execute on function public.ticket_order_json(uuid) from public, anon, aut
 revoke execute on function public.ticket_order_email(uuid) from public, anon, authenticated;
 revoke execute on function public.ticket_order_paid(uuid, text, text, int, timestamptz) from public, anon, authenticated;
 revoke execute on function public.ticket_order_sync(uuid, int) from public, anon, authenticated;
+revoke execute on function public.ticket_order_adopt(uuid, text) from public, anon, authenticated;
 revoke execute on function public.ticket_orders_cron() from public, anon, authenticated;
 
 -- página pública e conta de quem compra
@@ -3028,6 +3492,7 @@ revoke execute on function public.ticket_password_change(text, text, text) from 
 revoke execute on function public.ticket_logout(text) from public;
 revoke execute on function public.ticket_order_create(text, uuid, json) from public;
 revoke execute on function public.ticket_order_pix(text, text) from public;
+revoke execute on function public.ticket_order_card(text, text, json) from public;
 revoke execute on function public.ticket_order_status(text, text) from public;
 revoke execute on function public.ticket_order_cancel(text, text) from public;
 revoke execute on function public.ticket_gateway_webhook(jsonb) from public;
@@ -3048,6 +3513,7 @@ grant execute on function public.ticket_password_change(text, text, text) to ano
 grant execute on function public.ticket_logout(text) to anon, authenticated;
 grant execute on function public.ticket_order_create(text, uuid, json) to anon, authenticated;
 grant execute on function public.ticket_order_pix(text, text) to anon, authenticated;
+grant execute on function public.ticket_order_card(text, text, json) to anon, authenticated;
 grant execute on function public.ticket_order_status(text, text) to anon, authenticated;
 grant execute on function public.ticket_order_cancel(text, text) to anon, authenticated;
 grant execute on function public.ticket_gateway_webhook(jsonb) to anon, authenticated;

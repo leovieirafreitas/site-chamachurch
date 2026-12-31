@@ -10,6 +10,16 @@
 -- a regra antiga sai e entra a nova, que aceita "mercadopago". Pode confirmar.)
 -- =========================================================
 
+-- Este arquivo é da troca para o Mercado Pago, de antes do cartão de crédito. No banco que já tem o cartão
+-- (supabase/eventos-cartao.sql), ele não roda: voltaria as funções para a versão sem cartão.
+do $$
+begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'ticket_settings' and column_name = 'card_enabled') then
+    raise exception 'Este arquivo é antigo (de antes do cartão de crédito) e não deve ser rodado neste banco. Para atualizar, use supabase/eventos.sql.';
+  end if;
+end;
+$$;
+
 -- instalação feita quando o pagamento era pelo PagBank: ganha o endereço do serviço e passa a aceitar o Mercado Pago
 alter table public.ticket_settings add column if not exists service_url text not null default '' check (char_length(service_url) <= 300);
 alter table public.ticket_orders alter column gateway set default 'mercadopago';

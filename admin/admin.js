@@ -1905,7 +1905,7 @@
 
   /* =======================================================
      EVENTOS E INGRESSOS (página /eventos)
-     Eventos com ingresso vendido pelo site, pago por Pix (Mercado Pago). Aqui ficam: a lista dos eventos,
+     Eventos com ingresso vendido pelo site, pago por Pix ou cartão de crédito (Mercado Pago). Aqui ficam: a lista dos eventos,
      o editor do evento e dos ingressos, os pedidos, a portaria (ler o QR code na entrada) e o pagamento.
      Tudo passa pelas funções admin_ticket_* do banco (supabase/eventos.sql). Excluir evento ou ingresso
      é direto na tabela: o banco recusa se já teve pedido.
@@ -1982,7 +1982,58 @@
     return '<span class="a-badge a-tk-badge--on">Publicado · vendas abertas</span>';
   };
   const tkFkError = (err) => /foreign key|violates|restrict|2350[13]|23001/i.test(`${err?.message || ''} ${err?.details || ''} ${err?.code || ''}`);
-  const TK_STATUS = { pago: 'Pago', aguardando: 'Aguardando o Pix', expirado: 'Expirado (não pagou)', cancelado: 'Cancelado' };
+  const TK_STATUS = { pago: 'Pago', aguardando: 'Aguardando o pagamento', expirado: 'Expirado (não pagou)', cancelado: 'Cancelado' };
+  // como o pedido foi (ou está sendo) pago
+  const TK_BRAND = { master: 'Mastercard', visa: 'Visa', elo: 'Elo', amex: 'American Express', hipercard: 'Hipercard', diners: 'Diners', cabal: 'Cabal' };
+  const tkForma = (o) => {
+    if (o.gateway === 'gratis') return 'Gratuito';
+    if (o.gateway === 'manual') return 'Confirmado à mão';
+    // pedidos de antes da troca continuam aparecendo como PagBank
+    const gw = `${o.gateway === 'pagbank' ? 'PagBank' : 'Mercado Pago'}${o.gateway_env === 'sandbox' ? ', teste' : ''}`;
+    if (o.pay_method === 'cartao') return `Cartão de crédito${o.installments > 1 ? ` em ${o.installments}x` : o.installments === 1 ? ' à vista' : ''}${o.card_brand ? `, ${TK_BRAND[o.card_brand] || o.card_brand}` : ''} (${gw})`;
+    return `Pix (${gw})`;
+  };
+  // taxa do cartão por conta de quem compra: o valor cobrado no cartão para a igreja receber o valor inteiro
+  // (bp = a taxa do Mercado Pago em centésimos de 1%: 498 = 4,98%). A mesma conta é feita no banco.
+  const tkCardTotal = (cents, bp) => (bp > 0 && bp < 10000 ? Math.round(cents * 10000 / (10000 - bp)) : cents);
+  const tkPct = (bp) => ((+bp || 0) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // "4,98", "4.98", "4,98%" ou "5" -> 498. Devolve null se não for uma taxa de 0,01% a 20%.
+  const tkPctParse = (v) => {
+    const s = String(v || '').replace(/[%\s]/g, '').replace(',', '.');
+    if (!/^\d{1,2}(\.\d{1,2})?$/.test(s)) return null;
+    const bp = Math.round(parseFloat(s) * 100);
+    return bp >= 1 && bp <= 2000 ? bp : null;
+  };
+  // Juros das parcelas, como o Mercado Pago informou: [{ n, taxa }] (taxa = % somado para quem compra; 0 = sem acréscimo).
+  // base: o valor cobrado no cartão num ingresso de R$ 100, em centavos. max: até quantas parcelas o site oferece.
+  function tkRatesHTML(rates, at, max, base) {
+    const list = (Array.isArray(rates) ? rates : []).filter((r) => r && r.n >= 1 && r.n <= 12);
+    const foot = at ? `<small class="a-hint">Conferido com o Mercado Pago em ${esc(tkDate(at))}.</small>` : '';
+    if (!list.some((r) => r.n >= 2)) {
+      return '<p class="a-tk-line"><span class="a-tk-no">Ainda não conferido.</span> Clique em “Conferir agora” para o site perguntar ao Mercado Pago como a conta da igreja está parcelando.</p>';
+    }
+    if (max < 2) return `<p class="a-tk-line">O site está aceitando cartão só à vista, então não há juros de parcelamento.</p>${foot}`;
+    const used = list.filter((r) => r.n >= 2 && r.n <= max);
+    const free = used.filter((r) => +r.taxa === 0).map((r) => r.n);
+    const paid = used.filter((r) => +r.taxa > 0);
+    const ex = (r) => { const tot = Math.round(base * (100 + +r.taxa) / 100); return `${r.n}x de ${money(Math.round(tot / r.n))} (total ${money(tot)})`; };
+    const pick = [...new Set([paid[0], paid[Math.floor((paid.length - 1) / 2)], paid[paid.length - 1]].filter(Boolean))];
+    const sample = pick.length ? ` Exemplo com um ingresso de R$\u00a0100,00${base !== 10000 ? ` (${money(base)} no cartão, com a taxa)` : ''}: ${pick.map(ex).join(' · ')}.` : '';
+    const run = free.length && free.every((v, i) => v === i + 2);   // sem acréscimo de 2x até Fx, sem buraco
+    let text;
+    if (!free.length) text = `<span class="a-tk-yes">Hoje: quem compra.</span> O Mercado Pago soma os juros para a pessoa, e ela vê o valor de cada parcela antes de pagar. A igreja não paga nada a mais por parcelar.${sample}`;
+    else if (!paid.length) text = `<span class="a-tk-yes">Hoje: a igreja.</span> Quem compra parcela em até ${max}x sem acréscimo, e o custo do parcelamento sai do valor que a igreja recebe.`;
+    else text = `<span class="a-tk-yes">Hoje: a igreja ${run ? `até ${free[free.length - 1]}x` : `em ${free.map((v) => `${v}x`).join(', ')}`}.</span> Nessas parcelas quem compra não paga acréscimo, e o custo sai do valor que a igreja recebe. Nas outras, os juros são de quem compra.${sample}`;
+    return `<p class="a-tk-line">${text}</p>${foot}`;
+  }
+  const TK_MP_COSTS = 'https://www.mercadopago.com.br/costs-section';
+  const TK_CARD_NO = {
+    bad_filled_card_data: 'dados do cartão digitados errado', invalid_card_token: 'dados do cartão digitados errado',
+    rejected_by_issuer: 'o banco do cartão não autorizou', required_call_for_authorize: 'o banco do cartão pede que a pessoa autorize a compra',
+    insufficient_amount: 'cartão sem limite', card_insufficient_amount: 'cartão sem limite', amount_limit_exceeded: 'cartão sem limite',
+    high_risk: 'não passou na análise de segurança do Mercado Pago', max_attempts_exceeded: 'muitas tentativas com o mesmo cartão',
+    card_disabled: 'cartão bloqueado', invalid_installments: 'o cartão não aceita esse número de parcelas', processing_error: 'erro ao processar no Mercado Pago',
+  };
   const tkBackBtn = (label) => `<button type="button" class="a-back" data-back>${icon('a-left')}${esc(label)}</button>`;
 
   async function tkDeleteEvent(e) {
@@ -2022,7 +2073,7 @@
     document.fonts?.ready?.then(() => { if (tkOn()) showTab(); });   // a letra do site chega depois e muda as larguras
     const main = mainEl();
     main.innerHTML = `
-      ${headHTML('Eventos e ingressos', 'Eventos com ingresso vendido pelo site (chamachurch.com.br/eventos), pago por Pix. Crie o evento e os ingressos, acompanhe os pedidos e, no dia, use a Portaria para ler o QR code de quem chega.', `<div class="a-head__btns"><a class="btn btn--gray" href="../eventos/" target="_blank" rel="noopener">${icon('a-ext')}Ver a página</a><button class="btn btn--gray" type="button" data-tk-pay>Pagamento (Mercado Pago)</button><button class="btn btn--gray" type="button" data-tk-door>Portaria</button><button class="btn btn--white" type="button" data-tk-new>${icon('a-plus')}Novo evento</button></div>`)}
+      ${headHTML('Eventos e ingressos', 'Eventos com ingresso vendido pelo site (chamachurch.com.br/eventos), pago por Pix ou cartão de crédito. Crie o evento e os ingressos, acompanhe os pedidos e, no dia, use a Portaria para ler o QR code de quem chega.', `<div class="a-head__btns"><a class="btn btn--gray" href="../eventos/" target="_blank" rel="noopener">${icon('a-ext')}Ver a página</a><button class="btn btn--gray" type="button" data-tk-pay>Pagamento (Mercado Pago)</button><button class="btn btn--gray" type="button" data-tk-door>Portaria</button><button class="btn btn--white" type="button" data-tk-new>${icon('a-plus')}Novo evento</button></div>`)}
       <div data-tk-note></div>
       <div class="a-list a-tk-list" data-list><p class="a-loading">Carregando…</p></div>`;
     const list = main.querySelector('[data-list]');
@@ -2047,7 +2098,7 @@
               <span><b>${e.sold}</b> ${e.sold === 1 ? 'ingresso vendido' : 'ingressos vendidos'}</span>
               <span><b>${e.checked_in}</b> ${e.checked_in === 1 ? 'entrada' : 'entradas'}</span>
               <span><b>${esc(money(e.revenue_cents))}</b> arrecadado</span>
-              ${e.pending ? `<span><b>${e.pending}</b> ${e.pending === 1 ? 'pedido aguardando o Pix' : 'pedidos aguardando o Pix'}</span>` : ''}
+              ${e.pending ? `<span><b>${e.pending}</b> ${e.pending === 1 ? 'pedido aguardando o pagamento' : 'pedidos aguardando o pagamento'}</span>` : ''}
             </div>
           </div>
           <div class="a-item__actions">
@@ -2084,7 +2135,7 @@
   /* ---------- editor do evento e dos ingressos ---------- */
   function tkTypeHTML(t = {}) {
     const isNew = !t.id;
-    const stats = isNew ? 'Novo: ainda não foi salvo' : `${t.sold || 0} ${t.sold === 1 ? 'vendido' : 'vendidos'}${t.reserved ? ` · ${t.reserved} ${t.reserved === 1 ? 'reservado' : 'reservados'} (aguardando o Pix)` : ''}`;
+    const stats = isNew ? 'Novo: ainda não foi salvo' : `${t.sold || 0} ${t.sold === 1 ? 'vendido' : 'vendidos'}${t.reserved ? ` · ${t.reserved} ${t.reserved === 1 ? 'reservado' : 'reservados'} (aguardando o pagamento)` : ''}`;
     return `
       <div class="a-tk-type" data-type data-id="${esc(t.id || '')}" data-used="${t.used ? '1' : ''}">
         <div class="a-tk-type__top">
@@ -2346,11 +2397,10 @@
   function tkCsv(ev, orders) {
     // célula que começa com = + - @ ganha um apóstrofo: o Excel não trata como fórmula
     const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; return `"${s.replace(/"/g, '""')}"`; };
-    const head = ['Pedido', 'Situação', 'Feito em', 'Pago em', 'Comprador', 'E-mail', 'WhatsApp', 'Valor do pedido', 'Forma', 'Ingresso', 'Código do ingresso', 'Situação do ingresso', 'Entrou em', 'Anotação'];
-    const forma = { mercadopago: 'Pix (Mercado Pago)', pagbank: 'Pix (PagBank)', gratis: 'Gratuito', manual: 'Confirmado à mão' };
+    const head = ['Pedido', 'Situação', 'Feito em', 'Pago em', 'Comprador', 'E-mail', 'WhatsApp', 'Valor do pedido', 'Taxa do cartão paga por quem comprou', 'Forma', 'Ingresso', 'Código do ingresso', 'Situação do ingresso', 'Entrou em', 'Anotação'];
     const lines = [head.map(cell).join(';')];
     orders.forEach((o) => {
-      const base = [o.code, TK_STATUS[o.status] || o.status, tkDate(o.created_at), tkDate(o.paid_at), o.buyer_name, o.buyer_email, tkPhone(o.buyer_phone), (o.total_cents / 100).toFixed(2).replace('.', ','), forma[o.gateway] || o.gateway];
+      const base = [o.code, TK_STATUS[o.status] || o.status, tkDate(o.created_at), tkDate(o.paid_at), o.buyer_name, o.buyer_email, tkPhone(o.buyer_phone), (o.total_cents / 100).toFixed(2).replace('.', ','), o.card_fee_cents ? (o.card_fee_cents / 100).toFixed(2).replace('.', ',') : '', tkForma(o)];
       const tix = o.tickets?.length ? o.tickets : [null];
       tix.forEach((t) => lines.push([...base, t ? t.name : o.items.map((i) => `${i.quantity} x ${i.name}`).join(', '), t ? tkCode(t.code) : '',
         t ? (t.status !== 'valido' || o.status !== 'pago' ? 'Cancelado' : t.checked_in_at ? 'Entrou' : 'Válido') : '', t ? tkDate(t.checked_in_at) : '', o.note].map(cell).join(';')));
@@ -2373,12 +2423,12 @@
     const evOf = () => (tk.events || []).find((x) => x.id === evId) || tk.details[evId]?.event || { id: evId, title: 'Evento', slug: '' };
     main.innerHTML = `
       ${tkBackBtn('Eventos e ingressos')}
-      ${headHTML(`Pedidos · ${evOf().title}`, 'Quem comprou, o que comprou e como está o pagamento. O Pix é confirmado sozinho; os botões servem para os casos fora do comum.', `<div class="a-head__btns"><button class="btn btn--gray" type="button" data-refresh>Atualizar</button><button class="btn btn--gray" type="button" data-door>Portaria</button><button class="btn btn--white" type="button" data-csv>Baixar planilha (CSV)</button></div>`)}
+      ${headHTML(`Pedidos · ${evOf().title}`, 'Quem comprou, o que comprou e como está o pagamento. O pagamento é confirmado sozinho; os botões servem para os casos fora do comum.', `<div class="a-head__btns"><button class="btn btn--gray" type="button" data-refresh>Atualizar</button><button class="btn btn--gray" type="button" data-door>Portaria</button><button class="btn btn--white" type="button" data-csv>Baixar planilha (CSV)</button></div>`)}
       <div class="a-tk-sum" data-sum></div>
       <div class="a-tk-filter">
         <label class="a-field"><span>Procurar</span><input type="search" class="a-input" data-q value="${esc(tk.filter.q)}" placeholder="Nome, e-mail, código do pedido ou do ingresso" autocomplete="off"></label>
         <label class="a-field"><span>Situação</span><select data-st>
-          <option value="">Todos os pedidos</option><option value="pago">Pagos</option><option value="aguardando">Aguardando o Pix</option><option value="expirado">Expirados (não pagaram)</option><option value="cancelado">Cancelados</option>
+          <option value="">Todos os pedidos</option><option value="pago">Pagos</option><option value="aguardando">Aguardando o pagamento</option><option value="expirado">Expirados (não pagaram)</option><option value="cancelado">Cancelados</option>
         </select></label>
       </div>
       <p class="a-hint a-tk-count" data-count></p>
@@ -2406,7 +2456,7 @@
         <div><b>${tix.length}</b><span>${tix.length === 1 ? 'ingresso emitido' : 'ingressos emitidos'}</span></div>
         <div><b>${esc(money(paid.reduce((s, o) => s + (o.total_cents || 0), 0)))}</b><span>arrecadado</span></div>
         <div><b>${tix.filter((t) => t.checked_in_at).length}</b><span>já entraram</span></div>
-        <div><b>${waiting}</b><span>aguardando o Pix</span></div>`;
+        <div><b>${waiting}</b><span>aguardando o pagamento</span></div>`;
       const rows = filtered();
       main.querySelector('[data-count]').textContent = all.length ? `Mostrando ${rows.length} de ${all.length} ${all.length === 1 ? 'pedido' : 'pedidos'}. A planilha traz os pedidos que estão na lista.` : '';
       if (!rows.length) {
@@ -2414,9 +2464,10 @@
         return;
       }
       list.innerHTML = rows.map((o) => {
-        // pedidos de antes da troca continuam aparecendo como PagBank
-        const gwNome = o.gateway === 'pagbank' ? 'PagBank' : 'Mercado Pago';
-        const forma = o.gateway === 'gratis' ? 'Gratuito' : o.gateway === 'manual' ? 'Confirmado à mão' : `Pix (${gwNome}${o.gateway_env === 'sandbox' ? ', teste' : ''})`;
+        const forma = tkForma(o);
+        const cartao = o.status !== 'aguardando' ? '' : o.card_state === 'analise' ? 'Cartão em análise no Mercado Pago. Os ingressos ficam reservados até sair o resultado, o que pode levar até 2 dias úteis.'
+          : o.card_state === 'recusado' ? `Cartão recusado${TK_CARD_NO[o.card_error] ? `: ${TK_CARD_NO[o.card_error]}` : ''}. Nada foi cobrado; a pessoa pode tentar de novo ou pagar com Pix.`
+          : o.card_state === 'incerto' ? 'A cobrança no cartão ficou sem resposta. O site está conferindo com o Mercado Pago se ela foi feita.' : '';
         const wa = String(o.buyer_phone || '').replace(/\D/g, '');
         // pedido que foi pago e depois cancelado: não oferece "Conferir pagamento" (o Mercado Pago ainda diria "pago" e o pedido voltaria sozinho)
         const undone = o.status === 'cancelado' && !!o.paid_at;
@@ -2435,9 +2486,10 @@
             </div>
             <div class="a-tk-order__val"><strong>${esc(o.total_cents ? money(o.total_cents) : 'Gratuito')}</strong><span class="a-badge${o.status === 'pago' ? ' a-tk-badge--on' : o.status === 'aguardando' ? ' a-badge--wait' : ''}">${esc(TK_STATUS[o.status] || o.status)}</span></div>
           </div>
-          <p class="a-tk-order__meta">Pedido <b>${esc(o.code)}</b> · ${esc(tkDate(o.created_at))} · ${esc(o.items.map((i) => `${i.quantity}\u00a0×\u00a0${i.name}`).join(', '))} · ${esc(forma)}${o.status === 'pago' ? ` · ${o.email_sent ? 'e-mail enviado' : 'e-mail ainda não saiu'}` : ''}${o.status === 'aguardando' ? ` · reservado até ${esc(tkHour(o.expires_at))}` : ''}</p>
+          <p class="a-tk-order__meta">Pedido <b>${esc(o.code)}</b> · ${esc(tkDate(o.created_at))} · ${esc(o.items.map((i) => `${i.quantity}\u00a0×\u00a0${i.name}`).join(', '))} · ${esc(forma)}${o.card_fee_cents ? ` · mais ${esc(money(o.card_fee_cents))} de taxa do cartão, por conta de quem comprou` : ''}${o.status === 'pago' ? ` · ${o.email_sent ? 'e-mail enviado' : 'e-mail ainda não saiu'}` : ''}${o.status === 'aguardando' ? ` · reservado até ${esc(tkHour(o.expires_at))}` : ''}</p>
           ${o.note ? `<p class="a-tk-order__meta">Anotação: ${esc(o.note)}</p>` : ''}
-          ${o.gateway_error && o.status !== 'pago' ? `<p class="a-error">O Pix deste pedido não foi gerado. Motivo: ${esc(o.gateway_error)}</p>` : ''}
+          ${cartao ? `<p class="a-tk-order__meta">${esc(cartao)}</p>` : ''}
+          ${o.gateway_error && o.status !== 'pago' ? `<p class="a-error">${/^Cartão:/.test(o.gateway_error) ? `O pagamento no cartão deste pedido não foi concluído. Motivo: ${esc(o.gateway_error.replace(/^Cartão:\s*/, ''))}` : `O Pix deste pedido não foi gerado. Motivo: ${esc(o.gateway_error)}`}</p>` : ''}
           ${o.tickets?.length ? `<ul class="a-tk-tix">${o.tickets.map((t) => `
             <li><a href="../eventos/ingresso/?c=${esc(t.code)}" target="_blank" rel="noopener">${esc(tkCode(t.code))}</a><span>${esc(t.name)}</span>${t.status !== 'valido' || o.status !== 'pago' ? '<em>Cancelado</em>' : t.checked_in_at ? `<em class="is-in">Entrou · ${esc(tkClock(t.checked_in_at))}</em>` : '<em>Ainda não entrou</em>'}</li>`).join('')}</ul>` : ''}
           ${acts ? `<div class="a-tk-order__acts">${acts}</div>` : ''}
@@ -2938,7 +2990,7 @@
 
   /* ---------- pagamento (Mercado Pago) ----------
      As credenciais do Mercado Pago não passam por aqui: ficam no serviço de pagamento (pasta pagamento/,
-     no Easypanel). Esta tela liga o banco a esse serviço, testa e guarda o prazo do Pix. */
+     no Easypanel). Esta tela liga o banco a esse serviço, testa, guarda o prazo do Pix e liga o cartão de crédito. */
   async function showTkPay() {
     closeTk();
     tkHash('ingressos');
@@ -2950,7 +3002,7 @@
       dirty = false;
       main.innerHTML = `
         ${tkBackBtn('Eventos e ingressos')}
-        ${headHTML('Pagamento (Mercado Pago)', 'Os ingressos são pagos por Pix, pelo Mercado Pago. O dinheiro cai na conta do Mercado Pago da igreja. Aqui você liga o pagamento, testa e define quanto tempo a pessoa tem para pagar.')}
+        ${headHTML('Pagamento (Mercado Pago)', 'Os ingressos são pagos por Pix ou cartão de crédito, pelo Mercado Pago. O dinheiro cai na conta do Mercado Pago da igreja. Aqui você liga o pagamento, testa, define o prazo do Pix e escolhe se aceita cartão, em quantas parcelas e quem paga a taxa.')}
         <form class="a-planed" novalidate>
           <section class="a-card a-gred">
             <p class="a-tk-line"><span class="${g.linked ? 'a-tk-yes' : 'a-tk-no'}">${g.linked ? 'Ligado.' : 'Não ligado.'}</span> ${g.linked
@@ -2965,6 +3017,37 @@
               <small class="a-hint">De 30 a 1440 (1 dia). O Mercado Pago não aceita Pix com menos de 30 minutos. Enquanto o prazo corre, os ingressos do pedido ficam reservados para a pessoa.</small></label>
           </section>
 
+          <section class="a-card a-gred">
+            <h2 class="a-tk-h2">Cartão de crédito</h2>
+            <label class="a-toggle"><input type="checkbox" name="card_enabled" ${g.card_enabled ? 'checked' : ''}><span class="a-toggle__track"></span>Aceitar cartão de crédito</label>
+            <small class="a-hint">Com isto ligado, quem compra escolhe entre Pix e cartão. Os dados do cartão são digitados no formulário do Mercado Pago: não passam pelo site nem ficam guardados no banco da igreja.</small>
+            <label class="a-field a-tk-short"><span>Parcelar em até</span><select name="card_installments">${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${(+g.card_installments || 12) === i + 1 ? 'selected' : ''}>${i === 0 ? '1x (só à vista)' : `${i + 1}x`}</option>`).join('')}</select>
+              <small class="a-hint">É o máximo de parcelas que aparece para quem compra.</small></label>
+
+            <div class="a-tk-sub">
+              <h3 class="a-tk-h3">Taxa do cartão: quem paga?</h3>
+              <p class="a-hint">É a taxa que o Mercado Pago cobra da igreja em toda venda no cartão.</p>
+              <div class="a-tk-who" role="radiogroup" aria-label="Quem paga a taxa do cartão">
+                <label class="a-tk-opt"><input type="radio" name="card_fee_buyer" value="false" ${g.card_fee_buyer ? '' : 'checked'}><span class="a-tk-opt__box"><strong>A igreja</strong><small>Quem compra paga só o valor do ingresso. A taxa sai do que a igreja recebe.</small></span></label>
+                <label class="a-tk-opt"><input type="radio" name="card_fee_buyer" value="true" ${g.card_fee_buyer ? 'checked' : ''}><span class="a-tk-opt__box"><strong>Quem compra</strong><small>O site soma a taxa ao valor quando o pagamento é no cartão, e a igreja recebe o valor inteiro do ingresso. No Pix o valor não muda.</small></span></label>
+              </div>
+              <label class="a-field a-tk-short"><span>Taxa do Mercado Pago no cartão (%)</span><input type="text" inputmode="decimal" name="card_fee_pct" value="${esc(tkPct(g.card_fee_bp ?? 498))}" autocomplete="off">
+                <small class="a-hint">Confira a da sua conta no Mercado Pago, em Negócio → Taxas e parcelas → Checkout → Cartão de crédito.</small></label>
+              <p class="a-tk-line" data-fee-ex></p>
+            </div>
+
+            <div class="a-tk-sub">
+              <h3 class="a-tk-h3">Juros das parcelas: quem paga?</h3>
+              <div data-rates></div>
+              <p class="a-hint">Essa troca é feita dentro da conta do Mercado Pago, porque é ele quem cobra os juros: o site não consegue mudar por lá. No Mercado Pago, abra Negócio → Taxas e parcelas → Checkout → Por parcelamento. Em “Parcelado vendedor”, clique em “Oferecer” para a igreja pagar os juros (quem compra parcela sem acréscimo), ou desligue para os juros voltarem para quem compra. Depois, clique em “Conferir agora” aqui.</p>
+              <div class="a-tk-payacts">
+                <a class="btn btn--gray" href="${TK_MP_COSTS}" target="_blank" rel="noopener">Abrir no Mercado Pago</a>
+                <button type="button" class="btn btn--gray" data-rates-btn>Conferir agora</button>
+              </div>
+            </div>
+            <small class="a-hint">Devolução de dinheiro e contestação de compra no cartão são tratadas no painel do Mercado Pago.</small>
+          </section>
+
           <section class="a-card a-tk-how">
             <h2 class="a-tk-h2">Onde ficam as credenciais</h2>
             <p class="a-tk-line">As credenciais da conta do Mercado Pago (Public Key e Access Token) ficam guardadas no servidor, nas variáveis do serviço de pagamento, no Easypanel. Elas não aparecem em nenhuma tela: nem aqui, nem no site, nem no banco.</p>
@@ -2972,21 +3055,40 @@
           </section>
 
           <section class="a-card a-tk-how">
-            <h2 class="a-tk-h2">Como o site fica sabendo que o Pix foi pago</h2>
+            <h2 class="a-tk-h2">Como o site fica sabendo que o pagamento foi feito</h2>
             <p class="a-tk-line"><span class="${g.cron ? 'a-tk-yes' : 'a-tk-no'}">${g.cron ? 'Ligada.' : 'Desligada.'}</span> Conferência de minuto em minuto: o banco pergunta ao Mercado Pago pelos pedidos em aberto, mesmo com a página do comprador fechada.${g.cron ? '' : ' Para ligar: no Supabase, em Database → Extensions, ligue “pg_cron” e rode de novo o arquivo supabase/eventos.sql. Sem ela, o pagamento ainda é confirmado pela página do comprador e pelo aviso do Mercado Pago.'}</p>
             ${SVC ? `<div class="a-field"><span>Endereço de aviso do Mercado Pago (webhook)</span><code class="a-tk-hook">${esc(SVC)}/webhook/mercadopago</code>
-              <small class="a-hint">É o endereço cadastrado no painel do Mercado Pago (Suas integrações → Webhooks, evento “Order (Mercado Pago)”). Por ele o Mercado Pago avisa o site na hora em que o Pix cai. O site nunca confia só no aviso: sempre pergunta ao Mercado Pago antes de confirmar.</small></div>` : ''}
+              <small class="a-hint">É o endereço cadastrado no painel do Mercado Pago (Suas integrações → Webhooks, evento “Order (Mercado Pago)”). Por ele o Mercado Pago avisa o site na hora em que o pagamento cai. O site nunca confia só no aviso: sempre pergunta ao Mercado Pago antes de confirmar.</small></div>` : ''}
           </section>
 
           <div class="a-planed__foot">
             <span class="a-hint" data-save-status></span>
-            <button type="submit" class="btn btn--white">Salvar prazo</button>
+            <button type="submit" class="btn btn--white">Salvar</button>
           </div>
         </form>`;
       const form = main.querySelector('form');
       const status = form.querySelector('[data-save-status]');
-      const markDirty = () => { dirty = true; status.textContent = 'Prazo ainda não salvo.'; };
-      state.leaveGuard = () => !dirty || confirm('Sair sem salvar o prazo do Pix?');
+      const markDirty = () => { dirty = true; status.textContent = 'Mudanças ainda não salvas.'; };
+      // os exemplos em dinheiro acompanham o que está escolhido no formulário (ainda sem salvar)
+      let rates = g.card_rates, ratesAt = g.card_rates_at;
+      const feeBuyer = () => form.elements.card_fee_buyer.value === 'true';
+      function payExamples() {
+        const pctField = form.elements.card_fee_pct;
+        const bp = tkPctParse(pctField.value);
+        pctField.closest('label').hidden = !feeBuyer();
+        const ex = form.querySelector('[data-fee-ex]');
+        if (feeBuyer()) {
+          ex.textContent = bp ? `Exemplo: num ingresso de R$\u00a0100,00, quem paga no cartão paga ${money(tkCardTotal(10000, bp))} (${money(tkCardTotal(10000, bp) - 10000)} de taxa) e a igreja recebe os R$\u00a0100,00. No Pix continua R$\u00a0100,00.` : 'Diga a taxa em %, de 0,01 a 20 (ex.: 4,98).';
+        } else {
+          const fee = Math.round(10000 * (bp || +g.card_fee_bp || 498) / 10000);
+          ex.textContent = `Exemplo: num ingresso de R$\u00a0100,00, quem compra paga R$\u00a0100,00 e a igreja recebe ${money(10000 - fee)} (o Mercado Pago fica com ${money(fee)}).`;
+        }
+        form.querySelector('[data-rates]').innerHTML = tkRatesHTML(rates, ratesAt, +form.elements.card_installments.value || 12, feeBuyer() && bp ? tkCardTotal(10000, bp) : 10000);
+      }
+      payExamples();
+      form.addEventListener('input', payExamples);
+      form.addEventListener('change', payExamples);
+      state.leaveGuard = () => !dirty || confirm('Sair sem salvar as mudanças do pagamento?');
       form.addEventListener('input', markDirty);
       form.addEventListener('change', markDirty);
       main.querySelector('[data-back]').addEventListener('click', () => {
@@ -2994,7 +3096,7 @@
         state.leaveGuard = null;
         showTickets();
       });
-      // mostra o resultado de um teste sem perder o que a pessoa digitou no prazo
+      // mostra o resultado de um teste sem perder o que a pessoa mudou no formulário
       const showTest = (cls, text) => {
         const box = form.querySelector('[data-test]');
         box.hidden = false;
@@ -3008,38 +3110,70 @@
         const btn = form.querySelector('[type="submit"]');
         const mins = form.elements.pix_minutes.value.trim();
         if (!/^\d{2,4}$/.test(mins) || +mins < 30 || +mins > 1440) { toast('O prazo do Pix vai de 30 a 1440 minutos.', true); form.elements.pix_minutes.focus(); return; }
+        const buyer = feeBuyer();
+        const bp = tkPctParse(form.elements.card_fee_pct.value);
+        if (buyer && !bp) { toast('Diga a taxa do cartão em %, de 0,01 a 20 (ex.: 4,98).', true); form.elements.card_fee_pct.focus(); return; }
         btn.disabled = true;
         btn.textContent = 'Salvando…';
         try {
-          const r = await tkRpc('admin_ticket_gateway_save', { p: { pix_minutes: +mins } });
+          const card = form.elements.card_enabled.checked;
+          // ligar o cartão faz o banco buscar a Public Key no serviço: só vai quando muda
+          const r = await tkRpc('admin_ticket_gateway_save', { p: { pix_minutes: +mins, card_installments: +form.elements.card_installments.value,
+            card_fee_buyer: buyer, ...(buyer ? { card_fee_bp: bp } : {}), ...(card !== !!g.card_enabled ? { card_enabled: card } : {}) } });
           if (r?.ok) {
             const fresh = await tkLoadGateway();
             state.leaveGuard = null;
             if (tkOn() && form.isConnected) render(fresh);
-            toast('Prazo do Pix salvo.');
+            toast(card !== !!g.card_enabled ? (card ? 'Salvo. O cartão de crédito já aparece para quem compra.' : 'Salvo. O cartão de crédito foi desligado.') : 'Pagamento salvo.');
             return;
           }
-          toast(r?.error === 'prazo' ? 'O prazo do Pix vai de 30 a 1440 minutos.' : 'Não foi possível salvar.', true);
+          toast({
+            prazo: 'O prazo do Pix vai de 30 a 1440 minutos.',
+            parcelas: 'Escolha de 1 a 12 parcelas.',
+            taxa: 'Diga a taxa do cartão em %, de 0,01 a 20 (ex.: 4,98).',
+            desligado: 'Para aceitar cartão, primeiro ligue o pagamento: clique em “Ligar ao Mercado Pago”.',
+            token: 'O cartão não foi ligado: o Mercado Pago recusou as credenciais guardadas no serviço. Confira o Access Token nas variáveis do serviço, no Easypanel.',
+            servico: 'O cartão não foi ligado: o serviço de pagamento não respondeu. Tente de novo em instantes.',
+            cartao_chave: 'O cartão não foi ligado: falta a Public Key do Mercado Pago nas variáveis do serviço de pagamento (MP_PUBLIC_KEY), no Easypanel.',
+          }[r?.error] || 'Não foi possível salvar.', true);
         } catch (err) {
           toast(errMsg(err), true);
         }
-        if (btn.isConnected) { btn.disabled = false; btn.textContent = 'Salvar prazo'; }
+        if (btn.isConnected) { btn.disabled = false; btn.textContent = 'Salvar'; }
       });
 
       // pergunta ao banco, que pergunta ao serviço, que pergunta ao Mercado Pago
       async function runTest() {
         const r = await tkRpc('admin_ticket_gateway_test');
         if (!tkOn() || !form.isConnected) return;
+        if (r?.ok && Array.isArray(r.rates)) { rates = r.rates; ratesAt = r.rates_at; payExamples(); }
         const conta = r?.account ? ` (conta ${r.account})` : '';
         const teste = r?.env === 'sandbox' ? ' Atenção: as credenciais são de teste, então os Pix gerados não valem dinheiro de verdade.' : '';
         if (r?.ok && r.pix === false) showTest('a-error', `O Mercado Pago aceitou as credenciais${conta}, mas a conta ainda não tem chave Pix cadastrada. Sem ela, o Pix não é gerado. Cadastre uma chave Pix no aplicativo do Mercado Pago (Pix → Minhas chaves) e teste de novo.`);
-        else if (r?.ok) showTest('a-ok', `Tudo certo: o Mercado Pago aceitou as credenciais${conta}${r.pix === true ? ' e a conta aceita Pix' : ''}.${teste}`);
+        else if (r?.ok) showTest('a-ok', `Tudo certo: o Mercado Pago aceitou as credenciais${conta}${r.pix === true ? ' e a conta aceita Pix' : ''}.${g.card_enabled ? (r.card === false ? ' Atenção: o cartão está ligado aqui, mas falta a Public Key nas variáveis do serviço de pagamento, então o formulário do cartão não abre.' : ' O cartão de crédito está ligado.') : ''}${teste}`);
         else if (r?.error === 'desligado') showTest('a-error', 'O pagamento ainda não foi ligado. Clique em “Ligar ao Mercado Pago”.');
         else if (r?.error === 'servico') showTest('a-error', 'O serviço de pagamento não respondeu. Tente de novo em instantes. Se continuar, confira no Easypanel se o serviço está no ar.');
         else if (r?.error === 'chave') showTest('a-error', 'O serviço de pagamento não reconheceu a chave guardada no banco. Clique em “Ligar de novo”.');
         else if (r?.error === 'token') showTest('a-error', 'O Mercado Pago recusou as credenciais guardadas no serviço. Confira o Access Token nas variáveis do serviço, no Easypanel.');
         else showTest('a-error', r?.detail ? `O teste não passou: ${String(r.detail).replace(/[.\s]+$/, '')}. Tente de novo em instantes.` : `O serviço de pagamento respondeu de um jeito inesperado (código ${r?.http ?? '?'}). Tente de novo em instantes.`);
       }
+      // "Conferir agora": pergunta ao Mercado Pago como estão os juros das parcelas, sem mexer no resto da tela
+      async function askRates(quiet) {
+        const r = await tkRpc('admin_ticket_gateway_test');
+        if (!tkOn() || !form.isConnected) return;
+        if (r?.ok && Array.isArray(r.rates) && r.rates.length) { rates = r.rates; ratesAt = r.rates_at; payExamples(); if (!quiet) toast('Conferido com o Mercado Pago.'); return; }
+        if (!quiet) toast(r?.error === 'desligado' ? 'Primeiro ligue o pagamento: clique em “Ligar ao Mercado Pago”.' : 'Não deu para conferir com o Mercado Pago agora. Tente de novo em instantes.', true);
+      }
+      form.querySelector('[data-rates-btn]').addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        btn.textContent = 'Conferindo…';
+        try { await askRates(false); } catch (err) { toast(errMsg(err), true); } finally {
+          if (btn.isConnected) { btn.disabled = false; btn.textContent = 'Conferir agora'; }
+        }
+      });
+      // a tela abre com o que já estava guardado e confere por trás se isso tem mais de 6 horas (ou nunca foi conferido)
+      if (g.linked && !test && (!ratesAt || Date.now() - Date.parse(ratesAt) > 6 * 3600e3)) askRates(true).catch(() => {});
       form.querySelector('[data-test-btn]').addEventListener('click', async (e) => {
         const btn = e.currentTarget;
         btn.disabled = true;
@@ -3055,7 +3189,7 @@
         const btn = e.currentTarget;
         const label = btn.textContent;
         if (!SVC) { showTest('a-error', 'Falta o endereço do serviço de pagamento no arquivo js/config.js (pagamentoUrl).'); return; }
-        const minsTyped = dirty ? form.elements.pix_minutes.value : null;
+        const typed = dirty ? { mins: form.elements.pix_minutes.value, card: form.elements.card_enabled.checked, inst: form.elements.card_installments.value, buyer: form.elements.card_fee_buyer.value, pct: form.elements.card_fee_pct.value } : null;
         btn.disabled = true;
         btn.textContent = 'Ligando…';
         try {
@@ -3072,8 +3206,8 @@
             const fresh = await tkLoadGateway();
             if (!tkOn() || !form.isConnected) return;
             render(fresh, { cls: 'a-hint', text: 'Ligado. Testando com o Mercado Pago…' });
-            // o prazo que a pessoa estava digitando volta para o campo
-            if (minsTyped !== null) { const f2 = mainEl().querySelector('form'); f2.elements.pix_minutes.value = minsTyped; f2.elements.pix_minutes.dispatchEvent(new Event('input', { bubbles: true })); }
+            // o que a pessoa estava mudando volta para o formulário
+            if (typed) { const f2 = mainEl().querySelector('form'); f2.elements.pix_minutes.value = typed.mins; f2.elements.card_enabled.checked = typed.card; f2.elements.card_installments.value = typed.inst; f2.elements.card_fee_buyer.value = typed.buyer; f2.elements.card_fee_pct.value = typed.pct; f2.elements.pix_minutes.dispatchEvent(new Event('input', { bubbles: true })); }
             mainEl().querySelector('[data-test-btn]')?.click();
             return;
           }

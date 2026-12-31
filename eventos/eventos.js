@@ -707,6 +707,43 @@
     if (b) downloadOrder(b.dataset.pdf, b);
   });
 
+  /* ---------- cartão de crédito: formulário do Mercado Pago ----------
+     O número do cartão é digitado no formulário do próprio Mercado Pago e vai direto para ele: o site e o
+     banco de dados da igreja só recebem um código de uso único, que serve para uma cobrança. */
+  let mpLoading = null;
+  function loadMp() {
+    if (window.MercadoPago) return Promise.resolve();
+    if (!mpLoading) {
+      mpLoading = new Promise((ok, no) => {
+        const el = document.createElement('script');
+        el.src = 'https://sdk.mercadopago.com/js/v2';
+        el.onload = () => (window.MercadoPago ? ok() : no(new Error('sdk')));
+        el.onerror = () => no(new Error('sdk'));
+        document.head.appendChild(el);
+      }).catch((e) => { mpLoading = null; throw e; });
+    }
+    return mpLoading;
+  }
+  const CARD_DATA = 'Confira o número, a validade e o código de segurança do cartão e tente de novo.';
+  const CARD_LIMIT = 'O cartão não tem limite para esta compra. Use outro cartão ou pague com Pix.';
+  const CARD_NO = {
+    bad_filled_card_data: CARD_DATA,
+    invalid_card_token: CARD_DATA,
+    rejected_by_issuer: 'O banco do cartão não autorizou a compra. Fale com o banco ou use outro cartão.',
+    required_call_for_authorize: 'O banco do cartão pede que você autorize esta compra com ele. Ligue para o banco ou use outro cartão.',
+    insufficient_amount: CARD_LIMIT,
+    card_insufficient_amount: CARD_LIMIT,
+    amount_limit_exceeded: CARD_LIMIT,
+    high_risk: 'O pagamento não passou na análise de segurança. Use outro cartão ou pague com Pix.',
+    max_attempts_exceeded: 'Foram muitas tentativas com este cartão. Use outro cartão ou pague com Pix.',
+    card_disabled: 'Este cartão está bloqueado. Fale com o banco ou use outro cartão.',
+    invalid_installments: 'Este cartão não aceita esse número de parcelas. Escolha outro número de parcelas.',
+    processing_error: 'Não deu para processar o cartão agora. Tente de novo em instantes.',
+  };
+  const cardNo = (d) => `${CARD_NO[d] || 'O cartão não foi aprovado. Confira os dados ou use outro cartão.'} Nada foi cobrado.`;
+  // cobrança no cartão que ainda não tem resposta: a pessoa espera, não paga de novo
+  const cardBusy = (o) => o.status === 'aguardando' && (o.card_state === 'analise' || (o.card_state === 'incerto' && o.card_wait > 0));
+
   async function viewOrder(code) {
     const my = seq;
     const s = sess.get();
@@ -716,23 +753,46 @@
     let offset = 0;        // diferença entre o relógio do servidor e o deste aparelho
     let pixError = '';
     let asking = false;
+    let again = false;
     let shown = null;
-    const sig = () => (o ? [o.status, o.pix || '', pixError, o.tickets.length, o.expires_at].join('|') : '');
+    let way = '';          // como a pessoa escolheu pagar: '', 'pix' ou 'cartao'
+    let cardMsg = '';      // aviso em cima do formulário do cartão
+    let cardTry = 0;       // muda a cada tentativa: o formulário é montado de novo
+    let cardLoad = '';     // '', 'pronto' ou 'falhou'
+    let paying = false;    // cobrança do cartão em andamento: a tela não muda
+    let brick = null;
+    let mounting = Promise.resolve();   // um formulário de cada vez
+    let waitUntil = 0;     // até quando esperar a resposta de uma cobrança sem resposta
+    const pickWay = () => {
+      if (!o || o.status !== 'aguardando') return;
+      if (!o.card) way = 'pix';                                   // este evento não aceita cartão
+      else if (!way) way = o.pix ? 'pix' : (o.card_state || o.method === 'cartao') ? 'cartao' : '';
+    };
+    const sig = () => (o ? [o.status, o.pix || '', pixError, o.tickets.length, o.expires_at, way, cardTry, cardLoad, cardMsg,
+      o.card ? `${o.card.key}:${o.card.max}:${o.card.cents}` : '', o.card_state, o.card_state === 'incerto' && o.card_wait > 0].join('|') : '');
+    const dropBrick = () => { const b = brick; brick = null; if (b) { try { b.unmount(); } catch { /* já saiu da tela */ } } };
     const draw = () => {
-      if (my !== seq || shown === sig()) return;
+      if (my !== seq || paying || shown === sig()) return;
       shown = sig();
-      app.innerHTML = o ? drawOrder(o, pixError) : skeleton();
+      dropBrick();
+      app.innerHTML = o ? drawOrder(o, { pixError, way, cardMsg, cardLoad }) : skeleton();
       bindOrder();
     };
     const take = (r) => {
-      if (r.order) { o = orders[code] = r.order; offset = Date.parse(o.now) - Date.now(); }
+      if (!r.order) return;
+      o = orders[code] = r.order;
+      offset = Date.parse(o.now) - Date.now();
+      waitUntil = o.card_wait > 0 ? Date.now() + o.card_wait * 1000 : 0;
+      pickWay();
     };
+    if (o) pickWay();
     async function load() {
-      if (asking) return;
+      if (paying) return;
+      if (asking) { again = true; return; }
       asking = true;
       try {
         let r = await rpc('ticket_order_status', { p_token: s.token, p_code: code });
-        if (my !== seq) return;
+        if (my !== seq || paying) return;
         if (r.error === 'sessao') { sess.set(null); nextStore.set(`pedido=${code}`); return go('entrar'); }
         if (r.error === 'pedido') {
           app.innerHTML = shell('<div class="ev-empty"><strong>Pedido não encontrado</strong>Confira se você entrou com a mesma conta que fez o pedido.<br><br><a class="btn btn--white" href="#ingressos">Meus ingressos</a></div>');
@@ -741,20 +801,114 @@
         }
         const before = o && o.status;
         take(r);
-        // ainda sem Pix: gera agora
-        if (o.status === 'aguardando' && !o.pix && o.total_cents > 0 && !pixError) {
+        // escolheu Pix e ainda não tem o código: gera agora
+        if (o.status === 'aguardando' && way === 'pix' && !o.pix && o.total_cents > 0 && !pixError && !cardBusy(o)) {
           draw();
           r = await rpc('ticket_order_pix', { p_token: s.token, p_code: code });
           if (my !== seq) return;
           take(r);
-          if (!r.ok) pixError = r.error === 'pagamento_indisponivel' ? 'indisponivel' : 'erro';
+          if (!r.ok && r.error !== 'aguarde') pixError = r.error === 'pagamento_indisponivel' ? 'indisponivel' : 'erro';
         }
         if (o.status === 'pago' && before && before !== 'pago') { cacheSet('me', null); toast('Pagamento confirmado!'); }
         draw();
         if (o.status !== 'aguardando') clearLive();
       } catch {
         if (my === seq && !o) app.innerHTML = failed();
-      } finally { asking = false; }
+      } finally {
+        asking = false;
+        if (again) { again = false; if (my === seq) load(); }
+      }
+    }
+    // o que o banco respondeu sobre a cobrança no cartão
+    function cardResult(r) {
+      if (r.error === 'sessao') { sess.set(null); nextStore.set(`pedido=${code}`); go('entrar'); return; }
+      take(r);
+      cardTry++;
+      cardMsg = '';
+      if (r.ok) {
+        if (o.status === 'pago') { cacheSet('me', null); toast('Pagamento confirmado!'); }
+        return;
+      }
+      if (r.error === 'recusado') cardMsg = cardNo(r.detail);
+      else if (r.error === 'incerto' || (r.error === 'aguarde' && cardBusy(o))) cardMsg = '';
+      else if (r.error === 'aguarde') cardMsg = 'Aguarde alguns segundos e tente de novo.';
+      else if (r.error === 'parcelas') cardMsg = `Este evento aceita cartão em até ${r.max || 1}x. Escolha menos parcelas. Nada foi cobrado.`;
+      else if (r.error === 'valor_mudou') cardMsg = 'O valor no cartão mudou. Nada foi cobrado: confira o valor novo e pague de novo.';
+      else if (r.error === 'cartao_tentativas') cardMsg = 'Este pedido já teve muitas tentativas com cartão. Pague com Pix ou faça um pedido novo.';
+      else if (r.error === 'cartao_dados') cardMsg = 'Não deu para ler os dados do cartão. Preencha de novo. Nada foi cobrado.';
+      else if (r.error === 'cartao_desligado') { way = 'pix'; pixError = ''; toast('O pagamento com cartão não está disponível agora. Pague com Pix.', true); }
+      else cardMsg = 'O pagamento com cartão não está disponível agora. Nada foi cobrado: tente de novo em alguns minutos ou pague com Pix.';
+    }
+    function mountBrick() {
+      const host = app.querySelector('#ev-brick');
+      if (!host || !o || !o.card) return;
+      const key = shown;
+      const stale = () => my !== seq || shown !== key || !host.isConnected;
+      mounting = mounting.then(() => openBrick(stale));
+    }
+    async function openBrick(stale) {
+      if (stale()) return;
+      try {
+        await loadMp();
+        if (stale()) return;
+        const mp = new window.MercadoPago(o.card.key, { locale: 'pt-BR' });
+        // o valor cobrado no cartão: o do pedido, mais a taxa do cartão quando ela fica com quem compra.
+        // É o valor que a pessoa vê no formulário, e o banco só cobra se for esse mesmo.
+        const cents = o.card.cents || o.total_cents;
+        const made = await mp.bricks().create('cardPayment', 'ev-brick', {
+          initialization: { amount: cents / 100, payer: { email: s.email || '' } },
+          customization: {
+            paymentMethods: { minInstallments: 1, maxInstallments: o.card.max, types: { excluded: ['debit_card'] } },
+            visual: {
+              hideFormTitle: true,
+              texts: { formSubmit: 'Pagar' },
+              style: { theme: 'dark', customVariables: {
+                formBackgroundColor: '#141414', inputBackgroundColor: '#0a0a0a', formPadding: '0px',
+                baseColor: '#ffffff', baseColorFirstVariant: '#e5e5e5', baseColorSecondVariant: '#d4d4d4', buttonTextColor: '#000000',
+                textPrimaryColor: '#ffffff', textSecondaryColor: '#a3a3a3', outlinePrimaryColor: '#3a3a3a',
+                borderRadiusMedium: '10px', borderRadiusLarge: '12px',
+              } },
+            },
+          },
+          callbacks: {
+            onReady: () => { if (!stale()) { const w = app.querySelector('[data-brick-wait]'); if (w) w.remove(); } },
+            onError: (e) => {
+              // erro que impede o formulário de aparecer (os erros de digitação o próprio formulário mostra)
+              if (stale() || paying || (e && e.type && e.type !== 'critical')) return;
+              cardLoad = 'falhou';
+              draw();
+            },
+            onSubmit: (d) => new Promise((ok, no) => {
+              if (stale() || paying || !d || !d.token) return no(new Error('cartao'));
+              paying = true;
+              const id = (d.payer && d.payer.identification) || {};
+              rpc('ticket_order_card', { p_token: s.token, p_code: code, p_card: {
+                token: d.token, method: d.payment_method_id, installments: d.installments, doc: id.number || '', device: window.MP_DEVICE_SESSION_ID || '', cents,
+              } }).then((r) => {
+                if (my !== seq) return ok();
+                cardResult(r);
+                if (r.ok) ok(); else no(new Error(r.error || 'cartao'));
+              }, () => {
+                // sem resposta: o banco pode ter cobrado ou não. A tela confere antes de deixar tentar de novo.
+                if (my !== seq) return no(new Error('rede'));
+                cardTry++;
+                cardMsg = 'A internet falhou no meio do pagamento. Estamos conferindo o que aconteceu: espere um instante antes de tentar de novo.';
+                no(new Error('rede'));
+              }).finally(() => {
+                paying = false;
+                if (my !== seq) return;
+                setTimeout(() => { if (my !== seq) return; draw(); load(); if (o.status !== 'aguardando') clearLive(); }, 0);
+              });
+            }),
+          },
+        });
+        if (stale()) { try { made.unmount(); } catch { /* já saiu */ } return; }
+        brick = made;
+      } catch {
+        if (stale()) return;
+        cardLoad = 'falhou';
+        draw();
+      }
     }
     function bindOrder() {
       const copy = app.querySelector('[data-copy]');
@@ -764,21 +918,41 @@
         copy.innerHTML = `${icon('e-check')}Código copiado`;
         setTimeout(() => { if (copy.isConnected) copy.innerHTML = `${icon('e-copy')}Copiar código Pix`; }, 2500);
       });
-      const again = app.querySelector('[data-pix-again]');
-      if (again) again.addEventListener('click', () => { again.disabled = true; again.textContent = 'Gerando o Pix…'; pixError = ''; load(); });
+      const again2 = app.querySelector('[data-pix-again]');
+      if (again2) again2.addEventListener('click', () => { again2.disabled = true; again2.textContent = 'Gerando o Pix…'; pixError = ''; load(); });
+      app.querySelectorAll('[data-way]').forEach((b) => b.addEventListener('click', () => {
+        if (paying || way === b.dataset.way) return;
+        way = b.dataset.way;
+        cardMsg = '';
+        cardLoad = '';
+        if (way === 'pix') pixError = '';
+        draw();
+        if (way === 'pix') load();
+      }));
+      const retry = app.querySelector('[data-card-again]');
+      if (retry) retry.addEventListener('click', () => { cardLoad = ''; cardTry++; draw(); });
       const cancel = app.querySelector('[data-cancel]');
       if (cancel) cancel.addEventListener('click', async () => {
+        if (paying) return;
         if (!window.confirm('Cancelar este pedido? Os ingressos voltam para a venda.')) return;
         cancel.disabled = true;
         try { take(await rpc('ticket_order_cancel', { p_token: s.token, p_code: code })); cacheSet('me', null); } catch { toast(NET, true); }
         draw();
         if (o.status !== 'aguardando') clearLive();
       });
+      if (app.querySelector('#ev-brick')) mountBrick();
       tickCount();
     }
     function tickCount() {
+      if (!o) return;
+      const wait = app.querySelector('[data-card-wait]');
+      if (wait) {
+        const left = Math.max(0, Math.ceil((waitUntil - Date.now()) / 1000));
+        wait.textContent = left;
+        if (left <= 0) load();
+      }
       const el = app.querySelector('[data-count]');
-      if (!el || !o) return;
+      if (!el) return;
       const left = Math.max(0, Math.floor((Date.parse(o.expires_at) - (Date.now() + offset)) / 1000));
       el.textContent = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
       if (left <= 0 && o.status === 'aguardando') load();
@@ -791,10 +965,12 @@
     onShow = load;
   }
 
-  function orderSummary(o) {
+  // fee: a taxa do cartão por conta de quem compra, em centavos (só entra quando a pessoa está pagando no cartão)
+  function orderSummary(o, fee = 0) {
     return `<div class="ev-panel"><h2>Resumo</h2><div class="ev-sum">
       ${o.items.map((i) => `<div class="ev-sum__row"><span>${i.quantity} × ${esc(i.name)}</span><span>${price(i.unit_cents * i.quantity)}</span></div>`).join('')}
-      <div class="ev-sum__total"><span>Total</span><span>${price(o.total_cents)}</span></div>
+      ${fee > 0 ? `<div class="ev-sum__row" data-fee><span>Taxa do cartão</span><span>${price(fee)}</span></div>` : ''}
+      <div class="ev-sum__total"><span>${fee > 0 ? 'Total no cartão' : 'Total'}</span><span>${price(o.total_cents + fee)}</span></div>
     </div><p class="ev-muted" style="margin-top:14px;font-size:14px">Pedido ${esc(o.code)}${when(o.event) ? `<br>${esc(when(o.event))}` : ''}</p></div>`;
   }
   const ticketRows = (o) => `<div class="ev-tks">${o.tickets.map((t) => `<a class="ev-tk" href="ingresso/?c=${encodeURIComponent(t.code)}">
@@ -803,7 +979,7 @@
       ${t.status !== 'valido' ? '<span class="ev-badge ev-badge--off">Cancelado</span>' : t.checked_in_at ? '<span class="ev-badge">Já utilizado</span>' : '<span class="ev-badge ev-badge--ok">Válido</span>'}
       ${icon('e-right')}</a>`).join('')}</div>`;
 
-  function drawOrder(o, pixError) {
+  function drawOrder(o, { pixError = '', way = 'pix', cardMsg = '', cardLoad = '' } = {}) {
     const ev = o.event || {};
     const back = `<a class="ev-back" href="./?e=${encodeURIComponent(ev.slug || '')}">${icon('e-back')}${esc(ev.title || 'Evento')}</a>`;
     const email = (sess.get() || {}).email || '';
@@ -822,12 +998,53 @@
     }
     if (o.status !== 'aguardando') {
       return shell(`${back}<div class="ev-empty"><strong>${o.status === 'cancelado' ? 'Pedido cancelado' : 'O prazo deste pedido acabou'}</strong>
-        ${o.status === 'cancelado' ? 'Este pedido foi cancelado e os ingressos voltaram para a venda.' : 'O Pix não foi pago a tempo e os ingressos voltaram para a venda.'}
+        ${o.status === 'cancelado' ? 'Este pedido foi cancelado e os ingressos voltaram para a venda.' : 'O pagamento não foi feito a tempo e os ingressos voltaram para a venda.'}
         Se você pagou e está vendo esta mensagem, espere alguns minutos e abra “Meus ingressos”: o pagamento é reconhecido mesmo assim.
         <br><br><a class="btn btn--white" href="./?e=${encodeURIComponent(ev.slug || '')}">Escolher ingressos de novo</a></div>`, { narrow: true });
     }
+    // a taxa do cartão por conta de quem compra: a que entrou na cobrança em análise, ou a de quem escolheu pagar no cartão
+    const fee = o.card_state === 'analise' ? (o.fee_cents || 0) : (way === 'cartao' && o.card ? (o.card.fee_cents || 0) : 0);
+    const side = (cancel) => `<div>${orderSummary(o, fee)}${cancel ? '<p style="margin-top:14px;text-align:center"><button class="ev-link" type="button" data-cancel>Cancelar pedido</button></p>' : ''}</div>`;
+    const reserve = `<div class="ev-count" style="margin-top:14px">${icon('e-clock')}<span>Reserva válida por mais <strong data-count>--:--</strong></span></div>`;
+    // cobrança no cartão em análise no Mercado Pago: só esperar
+    if (o.card_state === 'analise') {
+      return shell(`${back}<h1 class="ev-h1">Pagamento em análise</h1><p class="ev-sub">Os ingressos continuam reservados para você.</p>
+        <div class="ev-pay">
+          <div class="ev-panel">
+            <div class="ev-msg">O Mercado Pago está analisando o pagamento no cartão. Costuma levar poucos minutos, mas pode demorar até 2 dias úteis.</div>
+            <p class="ev-muted" style="margin-top:14px;font-size:15px"><strong style="color:#fff">Não pague de novo.</strong> Assim que o pagamento for aprovado, os ingressos aparecem aqui e chegam no seu e-mail${email ? ` (${esc(email)})` : ''}. Se não for aprovado, nada é cobrado e você pode pagar de outro jeito.</p>
+            <div class="ev-wait"><span class="ev-dot"></span>Aguardando a resposta do Mercado Pago. Pode fechar esta página: o resultado fica em “Meus ingressos”.</div>
+          </div>
+          ${side(false)}
+        </div>`);
+    }
+    // cobrança no cartão sem resposta: o banco está conferindo
+    if (o.card_state === 'incerto' && o.card_wait > 0) {
+      return shell(`${back}<h1 class="ev-h1">Conferindo o pagamento</h1><p class="ev-sub">Os ingressos continuam reservados para você.</p>
+        <div class="ev-pay">
+          <div class="ev-panel">
+            <div class="ev-msg">Não tivemos a resposta do pagamento no cartão. Estamos conferindo com o Mercado Pago se ele foi feito.</div>
+            <p class="ev-muted" style="margin-top:14px;font-size:15px"><strong style="color:#fff">Não pague de novo ainda.</strong> Se o pagamento tiver sido feito, os ingressos aparecem aqui sozinhos. Se não, em <strong style="color:#fff" data-card-wait>${o.card_wait}</strong> segundos você pode tentar de novo.</p>
+            <div class="ev-wait"><span class="ev-dot"></span>Conferindo…</div>
+          </div>
+          ${side(false)}
+        </div>`);
+    }
     let pay;
-    if (o.pix) {
+    if (way === 'cartao' && o.card) {
+      const note = cardMsg || (o.card_state === 'incerto'
+        ? 'Não conseguimos confirmar a tentativa anterior. Antes de tentar de novo, veja no aplicativo do seu cartão se a compra aparece: se aparecer, não pague de novo, os ingressos chegam sozinhos em alguns minutos.'
+        : o.card_state === 'recusado' ? cardNo(o.card_error) : '');
+      pay = `${note ? `<div class="ev-msg ev-msg--error" style="margin-bottom:16px">${esc(note)}</div>` : ''}
+        ${cardLoad === 'falhou'
+          ? `<div class="ev-msg ev-msg--error">Não deu para abrir o formulário do cartão. Confira a internet e tente de novo, ou pague com Pix.</div>
+             <button class="btn btn--white" type="button" data-card-again style="margin-top:14px">Tentar de novo</button>`
+          : `<div class="ev-brick"><div class="ev-wait" data-brick-wait style="border:0;margin:0;padding:0"><span class="ev-dot"></span>Abrindo o formulário do cartão…</div><div id="ev-brick"></div></div>`}
+        ${reserve}
+        <p class="ev-muted ev-cardnote">Total de <strong style="color:#fff">${money(o.card.cents || o.total_cents)}</strong> à vista${o.card.max > 1 ? ` ou em até ${o.card.max}x. O valor de cada parcela aparece na escolha das parcelas, antes de você pagar` : ''}.${o.card.fee_cents > 0 ? ` Esse valor já tem ${money(o.card.fee_cents)} de taxa do cartão; no Pix não tem taxa (${money(o.total_cents)}).` : ''} O pagamento é feito pelo Mercado Pago: a igreja não vê nem guarda os dados do seu cartão.</p>`;
+    } else if (way !== 'pix') {
+      pay = `<p class="ev-muted" style="font-size:15px">Escolha acima como você quer pagar.</p>${reserve}`;
+    } else if (o.pix) {
       const qr = qrSvg(o.pix);
       pay = `<div class="ev-pix">
           ${qr ? `<div class="ev-qr" aria-label="QR code do Pix">${qr}</div>` : ''}
@@ -844,14 +1061,19 @@
         ? 'O pagamento por Pix não está disponível agora. Os seus ingressos continuam reservados: tente de novo em alguns minutos ou fale com a igreja.'
         : 'Não deu para gerar o Pix agora. Os seus ingressos continuam reservados.'}</div>
         <button class="btn btn--white" type="button" data-pix-again style="margin-top:14px">Tentar de novo</button>
-        <div class="ev-count" style="margin-top:14px">${icon('e-clock')}<span>Reserva válida por mais <strong data-count>--:--</strong></span></div>`;
+        ${reserve}`;
     } else {
       pay = '<div class="ev-wait" style="border:0;margin:0;padding:0"><span class="ev-dot"></span>Gerando o Pix…</div>';
     }
-    return shell(`${back}<h1 class="ev-h1">Pague com Pix</h1><p class="ev-sub">Os ingressos estão reservados para você até o fim do prazo.</p>
+    // com cartão ligado, a pessoa escolhe como pagar
+    const ways = o.card ? `<div class="ev-ways" role="group" aria-label="Forma de pagamento">
+        <button class="ev-way${way === 'pix' ? ' is-on' : ''}" type="button" data-way="pix" aria-pressed="${way === 'pix'}">${icon('e-pix')}<span><strong>Pix</strong><small>Aprovado na hora</small></span></button>
+        <button class="ev-way${way === 'cartao' ? ' is-on' : ''}" type="button" data-way="cartao" aria-pressed="${way === 'cartao'}">${icon('e-card')}<span><strong>Cartão de crédito</strong><small>${o.card.max > 1 ? `Em até ${o.card.max}x` : 'À vista'}${o.card.fee_cents > 0 ? ` · mais ${money(o.card.fee_cents)} de taxa` : ''}</small></span></button>
+      </div>` : '';
+    return shell(`${back}<h1 class="ev-h1">${o.card ? 'Pagamento' : 'Pague com Pix'}</h1><p class="ev-sub">Os ingressos estão reservados para você até o fim do prazo.</p>
       <div class="ev-pay">
-        <div class="ev-panel">${pay}</div>
-        <div>${orderSummary(o)}<p style="margin-top:14px;text-align:center"><button class="ev-link" type="button" data-cancel>Cancelar pedido</button></p></div>
+        <div>${ways}<div class="ev-panel">${pay}</div></div>
+        ${side(true)}
       </div>`);
   }
 

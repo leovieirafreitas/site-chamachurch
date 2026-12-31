@@ -500,7 +500,7 @@ carga em massa.
 ## Eventos e ingressos
 
 Endereço: **`/eventos`** (ex.: `chamachurch.com.br/eventos`). Venda de ingresso dos eventos da igreja (ex.:
-conferência), com pagamento por **Pix pelo Mercado Pago**. Quem compra **não precisa ser membro**: é
+conferência), com pagamento por **Pix ou cartão de crédito (parcelado), pelo Mercado Pago**. Quem compra **não precisa ser membro**: é
 qualquer pessoa, de qualquer igreja. A página ainda não está no menu do site (chega-se pelo endereço).
 
 **O que o visitante vê:**
@@ -518,6 +518,18 @@ qualquer pessoa, de qualquer igreja. A página ainda não está no menu do site 
   nesse prazo. Se a pessoa demorar para abrir o Pix, a reserva é esticada para ele valer pelo menos 30 minutos. Quando o pagamento cai, a tela muda
   sozinha para "Pagamento confirmado!" (a página confere a cada 5 segundos, não precisa atualizar). Se a pessoa
   fechar a página e pagar, vale do mesmo jeito: o ingresso chega por e-mail e fica em **Meus ingressos**.
+- **Cartão de crédito (quando ligado no admin):** a tela de pagamento passa a ter a escolha **Pix** ou
+  **Cartão de crédito**, e o Pix só é gerado se a pessoa escolher Pix. No cartão, abre o **formulário do
+  próprio Mercado Pago** (número, validade, código, nome, CPF do titular e as parcelas, com o valor de cada
+  uma). O valor de cada parcela aparece antes de ela confirmar. Quem paga a **taxa do cartão** e os **juros
+  das parcelas** (a igreja ou quem compra) é escolha do admin: veja "Pagamento (Mercado Pago)" mais abaixo.
+  Quando a taxa do cartão fica com quem compra, o botão do cartão, o resumo do pedido e o formulário já
+  mostram o valor com a taxa ("Taxa do cartão" e "Total no cartão"); no Pix o valor não muda.
+  Aprovado, a confirmação aparece na hora. Recusado, a tela
+  diz o motivo em português, avisa que nada foi cobrado e deixa tentar de novo ou pagar com Pix. Se o Mercado
+  Pago puser o pagamento **em análise** (pode levar de minutos a 2 dias úteis), a tela avisa para não pagar de
+  novo e os ingressos ficam reservados até sair o resultado. O número do cartão **não passa pelo site nem
+  fica no banco da igreja**: vai direto do formulário para o Mercado Pago, que devolve um código de uso único.
 - **O ingresso:** um por pessoa, com o nome do evento, o tipo, o nome de quem comprou, o local, um **QR code**
   e um código de 12 letras e números (ex.: `MZYH-Q93D-YPNT`). Ele existe em três lugares: a página do ingresso
   (`/eventos/ingresso/?c=CODIGO`), o **PDF** (um ingresso por página) e o **e-mail de confirmação**, que leva o
@@ -542,8 +554,10 @@ devolve os ingressos para a venda.
   (desligado = rascunho: só o admin vê, pelo "Ver prévia"). Embaixo, os **ingressos**: nome, preço (0 =
   gratuito), quantidade (vazio = sem limite), máximo por pedido, descrição e "À venda". Ingresso que já teve
   pedido não é apagado: desligue "À venda". Evento que já teve pedido também não é excluído.
-- **Pedidos:** quem comprou, o quê, a situação (Pago, Aguardando o Pix, Expirado, Cancelado), busca, filtro e
-  **Baixar planilha (CSV)**. O Pix é confirmado sozinho; os botões são para o que foge do normal:
+- **Pedidos:** quem comprou, o quê, a situação (Pago, Aguardando o pagamento, Expirado, Cancelado), a forma
+  (Pix, ou cartão com as parcelas e a bandeira), busca, filtro e **Baixar planilha (CSV)**. Pedido com cartão
+  recusado ou em análise mostra isso na lista. Pedido pago no cartão com a taxa por conta de quem compra
+  mostra quanto foi de taxa (na lista e numa coluna da planilha); o "arrecadado" soma só o valor dos ingressos. O pagamento é confirmado sozinho; os botões são para o que foge do normal:
   *Conferir pagamento* (pergunta ao Mercado Pago na hora), *Confirmar à mão* (pagou em dinheiro, cortesia),
   *Reenviar e-mail* e *Cancelar pedido*. Cancelar aqui **não devolve o dinheiro**: a devolução é feita no
   painel do Mercado Pago. Pedido pago e cancelado ganha o botão *Desfazer cancelamento*. Confirmar à mão um pedido
@@ -551,8 +565,21 @@ devolve os ingressos para a venda.
   a quantidade no evento e confirme de novo).
 - **Pagamento (Mercado Pago):** mostra se o site está **ligado** ao serviço de pagamento, com os botões
   **Ligar ao Mercado Pago** e **Testar** (confere se as credenciais valem e se a conta tem chave Pix), o prazo
-  do Pix (de 30 minutos a 1 dia), o endereço de aviso (webhook) e o aviso se a conferência de minuto em minuto
+  do Pix (de 30 minutos a 1 dia), o **cartão de crédito** (a chave "Aceitar cartão de crédito", que vem
+  desligada, e "Parcelar em até", de 1x a 12x), o endereço de aviso (webhook) e o aviso se a conferência de minuto em minuto
   está ligada. As credenciais do Mercado Pago **não passam por essa tela**: ficam no Easypanel.
+  Na parte do cartão há duas escolhas de "quem paga":
+  - **Taxa do cartão** (o que o Mercado Pago desconta em toda venda no cartão; na conta da igreja, 4,98%
+    em 31/12/2026). **A igreja** (padrão): quem compra paga só o ingresso. **Quem compra**: o site soma a
+    taxa ao valor quando o pagamento é no cartão, de um jeito que a igreja recebe o valor inteiro do
+    ingresso (R$ 100,00 viram R$ 105,24 com 4,98%). A porcentagem é digitada ali mesmo e a tela mostra um
+    exemplo em dinheiro. No Pix nada muda.
+  - **Juros das parcelas.** Aqui o site **só mostra** como está, com exemplos em dinheiro: quem cobra os
+    juros é o Mercado Pago, e ele só deixa trocar isso dentro da conta dele (não há como o site mandar
+    nisso a cada pagamento). Para trocar: Mercado Pago → Negócio → Taxas e parcelas → Checkout → Por
+    parcelamento → "Parcelado vendedor" → "Oferecer" (a igreja paga os juros e quem compra parcela sem
+    acréscimo) ou desligar (os juros voltam para quem compra). A tela tem o botão **Abrir no Mercado Pago**
+    e o **Conferir agora**, que pergunta ao Mercado Pago como ficou.
 
 **Portaria (entrada do evento):** **`/admin/#portaria`** (dá para salvar na tela inicial do celular de quem fica
 na porta). Liga a câmera, aponta para o QR code do ingresso (na tela do celular ou no papel) e a tela fica
@@ -607,23 +634,43 @@ Variáveis do serviço `eventos-pagamento` no Easypanel:
 | Variável | Para que serve |
 | --- | --- |
 | `MP_ACCESS_TOKEN` | Access Token de **produção** do Mercado Pago (Suas integrações → o aplicativo → Credenciais de produção). É o segredo que gera o Pix e consulta os pagamentos. |
-| `MP_PUBLIC_KEY` | Public Key do mesmo aplicativo. O Pix não usa; fica guardada junto. |
+| `MP_PUBLIC_KEY` | Public Key do mesmo aplicativo. O Pix não usa; é ela que abre o formulário do cartão no navegador de quem compra (é uma chave pública, feita para isso). Quando o admin liga o cartão, o banco busca essa chave no serviço e entrega à página. |
 | `MP_WEBHOOK_SECRET` | A "assinatura secreta" da tela de webhooks do Mercado Pago. Com ela o serviço recusa aviso que não veio do Mercado Pago. |
 | `PAGAMENTO_CHAVE` | Um texto longo e sorteado (32 caracteres ou mais). É a senha que o banco apresenta ao serviço; o botão "Ligar" copia para o cofre do banco. Trocou aqui, clique em "Ligar de novo" no admin. |
 | `PAGAMENTO_URL` | O endereço público do próprio serviço (`https://...`). É o que o banco passa a chamar. |
 | `SUPABASE_URL`, `SUPABASE_KEY` | O banco do site (os mesmos valores de `js/config.js`). |
 | `ORIGENS` | Endereços do site que podem chamar o "Ligar", separados por vírgula. Vazio: `chamachurch.com.br` e `www.chamachurch.com.br`. |
 
-Como as peças conversam: a página e o admin falam só com o banco (Supabase). Para gerar um Pix ou saber se
-ele foi pago, o **banco** chama o serviço (`/pix`, `/pedido/...`), apresentando a `PAGAMENTO_CHAVE`; o
-serviço chama o Mercado Pago (API de Orders) com o Access Token. O serviço não guarda nada: os pedidos moram
+Como as peças conversam: a página e o admin falam só com o banco (Supabase). Para gerar um Pix, cobrar um
+cartão ou saber se foi pago, o **banco** chama o serviço (`/pix`, `/cartao`, `/pedido/...`), apresentando a
+`PAGAMENTO_CHAVE`; o serviço chama o Mercado Pago (API de Orders) com o Access Token. No cartão, a página
+manda ao banco só o código de uso único que o formulário do Mercado Pago devolve; o valor cobrado é sempre o
+do pedido que está no banco, nunca um valor vindo do navegador. Antes de cobrar o cartão, o serviço encerra
+o Pix aberto do mesmo pedido, para ninguém pagar duas vezes; se a resposta de uma cobrança se perder no
+caminho, o banco confere sozinho com o Mercado Pago antes de deixar a pessoa tentar de novo. O serviço não guarda nada: os pedidos moram
 no banco. Nenhuma credencial do Mercado Pago fica no site, no GitHub ou no banco. Para trocar de conta do
 Mercado Pago, basta mudar as variáveis e implantar o serviço de novo.
 
 O pagamento começou pelo PagBank e passou para o Mercado Pago em 31/12/2026. Se existir algum pedido daquela
-época, ele continua na lista, marcado como "Pix (PagBank)".
+época, ele continua na lista, marcado como "Pix (PagBank)". O cartão de crédito entrou no mesmo dia. Para o
+banco que já tinha os eventos, as duas mudanças foram aplicadas pelos arquivos curtos
+`supabase/eventos-mercadopago.sql` e `supabase/eventos-cartao.sql` (cada um serviu uma vez; o
+`supabase/eventos.sql` é sempre o completo e pode rodar de novo).
 
-Serviços de fora: **Mercado Pago** (API de Orders, só chamada pelo serviço de pagamento) e **Resend** (e-mail). Na página, a
+**Cartão: o que fica fora do site.** Devolução de dinheiro e contestação de compra (chargeback) são tratadas
+no painel do Mercado Pago. Parcelas **sem juros** (a igreja paga os juros, o "parcelado vendedor") também se
+ligam lá, na conta do Mercado Pago, em Negócio → Taxas e parcelas → Checkout → Por parcelamento: o site limita
+o número máximo de parcelas e mostra no admin quem está pagando os juros (o serviço de pagamento pergunta ao
+Mercado Pago a tabela de parcelas, com a Public Key, quando o admin testa ou abre a tela).
+
+**Taxa do cartão por conta de quem compra: como é a conta.** O banco calcula (função `ticket_card_fee`):
+valor no cartão = valor do pedido ÷ (1 − taxa), arredondado para o centavo. A página mostra esse valor e o
+manda junto com a cobrança; o banco só cobra se for o mesmo que ele calcula na hora (se o admin mudou a taxa
+com a pessoa na tela, nada é cobrado e a tela mostra o valor novo). No pedido ficam separados o valor dos
+ingressos (`total_cents`), a taxa do cartão (`card_fee_cents`) e o que foi pago (`paid_cents`, que inclui os
+juros das parcelas quando são de quem compra).
+
+Serviços de fora: **Mercado Pago** (API de Orders, só chamada pelo serviço de pagamento; e, com o cartão ligado, o formulário de cartão dele, carregado de `sdk.mercadopago.com` só na tela de pagamento) e **Resend** (e-mail). Na página, a
 biblioteca que desenha o QR code vem do jsDelivr, com trava de versão (a mesma do mapa de GRs). Na portaria, o
 celular que não lê QR code sozinho (iPhone) baixa a biblioteca jsQR, também do jsDelivr e com trava.
 
