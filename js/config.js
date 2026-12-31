@@ -13,6 +13,9 @@ window.CHAMA_CONFIG = {
   bibleKey: '8CIUKFa2HDqazT1Vu4P9kpZPZVVtZMpvZiGBzt3GDggWf3q7',
   // Criativo: endereço do serviço do Google Drive (pasta drive/, no Easypanel). Vazio: o Drive não aparece no Criativo.
   driveUrl: 'https://control-chamachurch-criativo-drive.rumjhv.easypanel.host',
+  // Eventos: endereço do serviço de pagamento (pasta pagamento/, no Easypanel). É ele que guarda as credenciais do
+  // Mercado Pago; o admin usa este endereço para ligar o pagamento (Admin, Eventos e ingressos, Pagamento).
+  pagamentoUrl: 'https://control-chamachurch-eventos-pagamento.rumjhv.easypanel.host',
 
   bibleVersion: 'ntlh', // versão padrão do leitor. Com áudio: 'ntlh', 'naa' ou 'nvt'. Só leitura: número da YouVersion (129 = NVI)
 };

@@ -3,7 +3,7 @@
    - lista de eventos e página de cada evento (capa, descrição, ingressos)
    - conta de quem compra: e-mail + senha, com o e-mail confirmado por código
      (NÃO é a Área do Membro: é qualquer pessoa, de qualquer igreja)
-   - pedido, pagamento por Pix (PagBank) e "Meus ingressos"
+   - pedido, pagamento por Pix (Mercado Pago) e "Meus ingressos"
    Tudo passa por funções protegidas no banco (tickets_* e ticket_*), ver supabase/eventos.sql.
    Endereços:  /eventos/            lista (com um evento só, já abre nele)
                /eventos/?e=<slug>   um evento
@@ -509,7 +509,7 @@
           <label class="ev-field"><span>CPF</span><input type="text" name="cpf" inputmode="numeric" autocomplete="off" data-mask="cpf" placeholder="000.000.000-00" required></label>
           <label class="ev-field"><span>WhatsApp</span><input type="text" name="phone" inputmode="tel" autocomplete="tel-national" data-mask="phone" placeholder="(92) 90000-0000" required></label>
         </div>
-        <small class="ev-muted" style="margin-top:-8px">O CPF é pedido pelo PagBank para gerar o Pix.</small>
+        <small class="ev-muted" style="margin-top:-8px">O CPF é pedido pelo Mercado Pago para gerar o Pix.</small>
         ${passField('password', 'Crie uma senha', 'new-password', 'Pelo menos 8 letras ou números.')}
         <button class="btn btn--white" type="submit">Criar conta</button>
       </form>

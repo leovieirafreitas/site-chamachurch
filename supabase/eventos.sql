@@ -6,11 +6,11 @@
 -- ticket_accounts    : a conta de quem compra. NÃO é a Área do Membro: é qualquer pessoa,
 --                      de qualquer igreja. Entra com e-mail e senha; o e-mail é confirmado
 --                      por um código de 6 números.
--- ticket_orders      : os pedidos (aguardando, pago, expirado, cancelado) e o Pix do PagBank.
+-- ticket_orders      : os pedidos (aguardando, pago, expirado, cancelado) e o Pix do Mercado Pago.
 -- ticket_order_items : o que tem em cada pedido.
 -- tickets            : cada ingresso emitido (um por pessoa), criado quando o pedido é pago.
 --                      Cada um tem um código de 12 letras e números, que vai no QR code.
--- ticket_settings    : ambiente do PagBank (teste ou produção) e prazo do Pix.
+-- ticket_settings    : endereço do serviço de pagamento e prazo do Pix.
 --
 -- Quem vê o quê:
 --   visitante (página /eventos) -> só tickets_events() e tickets_event(): o que está publicado.
@@ -18,11 +18,13 @@
 --   admin (painel /admin)       -> tudo, pelas funções admin_ticket_*.
 --   Ninguém lê contas, pedidos ou ingressos direto nas tabelas.
 --
--- Pagamento: Pix pela API de Pedidos do PagBank (PagSeguro). O token fica no cofre do Supabase
---   (Vault), com os nomes pagbank_token_sandbox e pagbank_token_producao. O jeito normal de
---   guardar é pelo admin (Eventos e ingressos -> Pagamento). O site nunca vê o token.
---   O pedido só vira "pago" depois que o banco pergunta ao PagBank e ele responde PAID no valor
---   certo: o aviso que chega de fora (webhook) só serve de gatilho para essa pergunta.
+-- Pagamento: Pix pelo Mercado Pago. O banco NÃO guarda as credenciais do Mercado Pago e não fala direto
+--   com ele: quem fala é o serviço de pagamento (pasta pagamento/ do site, no Easypanel), e é lá, nas
+--   variáveis do serviço, que as credenciais ficam. Aqui ficam só o endereço do serviço e a chave que
+--   ele exige de quem o chama (no cofre do Supabase, com o nome pagamento_chave). Os dois são gravados
+--   pelo admin (Eventos e ingressos -> Pagamento -> Ligar). O site nunca vê nada disso.
+--   O pedido só vira "pago" depois que o banco pergunta (pelo serviço) e o Mercado Pago responde que
+--   o valor certo foi pago: o aviso que chega de fora (webhook) só serve de gatilho para essa pergunta.
 --
 -- Ingresso: tem uma página própria (/eventos/ingresso/?c=CODIGO) e um PDF com QR code, montado aqui
 --   mesmo no banco (ticket_pdf_*). O PDF vai anexado no e-mail de confirmação e dá para baixar no site.
@@ -30,7 +32,8 @@
 --
 -- Rode depois de schema.sql, membros.sql e membros-email.sql (usa is_admin, touch_updated_at,
 -- member_hash, send_email, email_layout, email_button e html_esc). Pode rodar mais de uma vez.
--- Só cria e atualiza: não apaga nada.
+-- Só cria e atualiza: não apaga nada. (A única troca é a regra da coluna gateway de ticket_orders,
+-- que passou a aceitar o Mercado Pago.)
 -- =========================================================
 
 -- ---------- tabelas ----------
@@ -132,18 +135,18 @@ create table if not exists public.ticket_orders (
   buyer_cpf        text not null default '',
   buyer_phone      text not null default '',
   expires_at       timestamptz not null,            -- até quando os ingressos ficam reservados (prazo do Pix)
-  gateway          text not null default 'pagbank' check (gateway in ('pagbank', 'gratis', 'manual')),
+  gateway          text not null default 'mercadopago' check (gateway in ('mercadopago', 'pagbank', 'gratis', 'manual')),
   gateway_env      text not null default '',        -- sandbox ou producao: onde a cobrança foi criada
-  gateway_order    text not null default '',        -- ORDE_... do PagBank
-  gateway_charge   text not null default '',        -- CHAR_... do PagBank
-  gateway_error    text not null default '',        -- última resposta de erro do PagBank (para o admin entender)
+  gateway_order    text not null default '',        -- ORD... : o pedido no Mercado Pago
+  gateway_charge   text not null default '',        -- PAY... : o pagamento (Pix) dentro do pedido
+  gateway_error    text not null default '',        -- último erro ao gerar o Pix (para o admin entender)
   gateway_tries    int not null default 0,
   gateway_tried_at timestamptz,
   pix_text         text not null default '',        -- Pix copia e cola
   paid_at          timestamptz,
   paid_cents       int,
-  checked_at       timestamptz,                     -- última consulta ao PagBank
-  final_at         timestamptz,                     -- pedido encerrado: não precisa mais consultar o PagBank
+  checked_at       timestamptz,                     -- última consulta ao Mercado Pago
+  final_at         timestamptz,                     -- pedido encerrado: não precisa mais consultar o Mercado Pago
   email_sent_at    timestamptz,                     -- e-mail de confirmação enviado
   email_tries      int not null default 0,
   note             text not null default '' check (char_length(note) <= 300),   -- anotação do admin
@@ -185,13 +188,29 @@ create index if not exists tickets_event_idx on public.tickets (event_id);
 
 create table if not exists public.ticket_settings (
   id          smallint primary key default 1 check (id = 1),
-  gateway_env text not null default 'sandbox' check (gateway_env in ('sandbox', 'producao')),
-  pix_minutes int not null default 30 check (pix_minutes between 10 and 1440),
-  pix_shape   text not null default 'charges' check (pix_shape in ('charges', 'qr_codes')),   -- formato do pedido que o PagBank aceitou
-  notify_url  text not null default '' check (char_length(notify_url) <= 600),                -- endereço que o PagBank avisa
+  gateway_env text not null default 'sandbox' check (gateway_env in ('sandbox', 'producao')),     -- sem uso (era do PagBank)
+  pix_minutes int not null default 30 check (pix_minutes between 10 and 1440),                    -- o admin só aceita de 30 em diante
+  pix_shape   text not null default 'charges' check (pix_shape in ('charges', 'qr_codes')),       -- sem uso (era do PagBank)
+  notify_url  text not null default '' check (char_length(notify_url) <= 600),                    -- sem uso (era do PagBank)
+  service_url text not null default '' check (char_length(service_url) <= 300),                   -- endereço do serviço de pagamento
   updated_at  timestamptz not null default now()
 );
 insert into public.ticket_settings (id) values (1) on conflict (id) do nothing;
+
+-- instalação feita quando o pagamento era pelo PagBank: ganha o endereço do serviço e passa a aceitar o Mercado Pago
+alter table public.ticket_settings add column if not exists service_url text not null default '' check (char_length(service_url) <= 300);
+alter table public.ticket_orders alter column gateway set default 'mercadopago';
+do $$
+begin
+  if exists (select 1 from pg_constraint c
+             where c.conrelid = 'public.ticket_orders'::regclass and c.conname = 'ticket_orders_gateway_check'
+               and pg_get_constraintdef(c.oid) not like '%mercadopago%') then
+    alter table public.ticket_orders drop constraint ticket_orders_gateway_check;
+    alter table public.ticket_orders add constraint ticket_orders_gateway_check
+      check (gateway in ('mercadopago', 'pagbank', 'gratis', 'manual'));
+  end if;
+end;
+$$;
 
 create or replace trigger touch_updated_at before update on public.ticket_events
   for each row execute function public.touch_updated_at();
@@ -548,24 +567,22 @@ as $$
   select char_length(coalesce(p, '')) >= 8 and octet_length(coalesce(p, '')) <= 72;
 $$;
 
--- ---------- PagBank ----------
--- ambiente (sandbox ou producao), endereço da API e o token guardado no cofre
-create or replace function public.ticket_gateway(p_env text default null, out env text, out base text, out token text)
+-- ---------- Mercado Pago (pelo serviço de pagamento) ----------
+-- endereço do serviço de pagamento e a chave que ele exige (guardada no cofre). Sem os dois, o pagamento está desligado.
+create or replace function public.ticket_gateway_service(out url text, out chave text)
 language plpgsql
 stable
 security definer
 set search_path = ''
 as $$
 begin
-  select coalesce(nullif(p_env, ''), s.gateway_env) into env from public.ticket_settings s where s.id = 1;
-  env := coalesce(env, nullif(p_env, ''), 'sandbox');
-  base := case when env = 'producao' then 'https://api.pagseguro.com' else 'https://sandbox.api.pagseguro.com' end;
-  select d.decrypted_secret into token from vault.decrypted_secrets d where d.name = 'pagbank_token_' || env limit 1;
-  token := nullif(btrim(coalesce(token, '')), '');
+  select nullif(btrim(s.service_url), '') into url from public.ticket_settings s where s.id = 1;
+  select d.decrypted_secret into chave from vault.decrypted_secrets d where d.name = 'pagamento_chave' limit 1;
+  chave := nullif(btrim(coalesce(chave, '')), '');
 end;
 $$;
 
--- uma chamada à API do PagBank. Nunca dá erro: sem resposta, status = 0.
+-- uma chamada ao serviço de pagamento. Nunca dá erro: sem resposta, status = 0.
 create or replace function public.ticket_http(p_method text, p_url text, p_bearer text, p_body text, p_timeout_ms int,
                                               out status int, out content text)
 language plpgsql
@@ -604,26 +621,8 @@ exception when others then
 end;
 $$;
 
--- o "Pix copia e cola" dentro da resposta do PagBank (a documentação mostra em mais de um lugar)
-create or replace function public.ticket_pix_text(v jsonb)
-returns text
-language sql
-immutable
-set search_path = ''
-as $$
-  select coalesce(
-    nullif(v #>> '{charges,0,qr_code,text}', ''),
-    nullif(v #>> '{charges,0,qr_code,0,text}', ''),
-    nullif(v #>> '{charges,0,qr_codes,0,text}', ''),
-    nullif(v #>> '{qr_codes,0,text}', ''),
-    nullif(v #>> '{qr_code,0,text}', ''),
-    nullif(v #>> '{qr_code,text}', ''),
-    ''
-  );
-$$;
-
--- o pedido que vai para o PagBank. p_shape: 'charges' (formato atual da documentação) ou 'qr_codes' (formato antigo).
-create or replace function public.ticket_pix_body(p_order uuid, p_shape text, p_notify text)
+-- o que o banco manda ao serviço para gerar o Pix de um pedido. p_minutes: prazo do Pix, em minutos.
+create or replace function public.ticket_gateway_body(p_order uuid, p_minutes int)
 returns jsonb
 language plpgsql
 stable
@@ -633,41 +632,19 @@ as $$
 declare
   o       public.ticket_orders;
   e       public.ticket_events;
-  v_phone text;
-  v_body  jsonb;
+  v_name  text;
+  v_first text;
 begin
   select * into o from public.ticket_orders where id = p_order;
   select * into e from public.ticket_events where id = o.event_id;
-  v_phone := case when o.buyer_phone ~ '^55[0-9]{10,11}$' then substr(o.buyer_phone, 3) else o.buyer_phone end;
-
-  v_body := jsonb_build_object(
-    'reference_id', o.code,
-    'customer', jsonb_build_object('name', left(o.buyer_name, 120), 'email', o.buyer_email, 'tax_id', o.buyer_cpf)
-      || case when v_phone ~ '^[0-9]{10,11}$'
-           then jsonb_build_object('phones', jsonb_build_array(jsonb_build_object(
-                  'country', '55', 'area', left(v_phone, 2), 'number', substr(v_phone, 3), 'type', 'MOBILE')))
-           else '{}'::jsonb end,
-    'items', (select jsonb_agg(jsonb_build_object(
-                'reference_id', i.type_id::text, 'name', left(i.type_name, 64),
-                'quantity', i.quantity, 'unit_amount', i.unit_cents) order by i.position)
-              from public.ticket_order_items i where i.order_id = o.id)
-  );
-  if p_shape = 'qr_codes' then
-    v_body := v_body || jsonb_build_object('qr_codes', jsonb_build_array(jsonb_build_object(
-      'amount', jsonb_build_object('value', o.total_cents),
-      'expiration_date', to_char(o.expires_at at time zone 'America/Sao_Paulo', 'YYYY-MM-DD"T"HH24:MI:SS') || '-03:00')));
-  else
-    v_body := v_body || jsonb_build_object('charges', jsonb_build_array(jsonb_build_object(
-      'reference_id', o.code,
-      'description', left('Ingresso: ' || e.title, 64),
-      'amount', jsonb_build_object('value', o.total_cents, 'currency', 'BRL'),
-      'payment_method', jsonb_build_object('type', 'PIX', 'pix', jsonb_build_object(
-        'expiration_date', to_char(o.expires_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))))));
-  end if;
-  if coalesce(p_notify, '') ~ '^https://' then
-    v_body := v_body || jsonb_build_object('notification_urls', jsonb_build_array(p_notify));
-  end if;
-  return v_body;
+  v_name := btrim(regexp_replace(o.buyer_name, '\s+', ' ', 'g'));
+  v_first := split_part(v_name, ' ', 1);
+  return jsonb_build_object(
+    'ref', o.code, 'cents', o.total_cents, 'minutes', p_minutes, 'try', o.gateway_tries,
+    'description', left('Ingresso: ' || e.title, 120),
+    'email', o.buyer_email, 'cpf', o.buyer_cpf,
+    'first_name', left(v_first, 60),
+    'last_name', left(btrim(substr(v_name, char_length(v_first) + 1)), 60));
 end;
 $$;
 
@@ -1546,8 +1523,9 @@ begin
 end;
 $$;
 
--- ---------- confere um pedido no PagBank ----------
--- Só aqui um pedido vira "pago": quando o PagBank responde que a cobrança está PAID no valor do pedido.
+-- ---------- confere um pedido no Mercado Pago ----------
+-- Só aqui um pedido vira "pago": quando o Mercado Pago responde (pelo serviço de pagamento) que o pedido
+-- foi processado e o valor pago cobre o valor do pedido.
 -- p_min_seconds: não pergunta de novo se a última consulta foi há menos tempo que isso.
 create or replace function public.ticket_order_sync(p_order uuid, p_min_seconds int default 4)
 returns void
@@ -1560,15 +1538,15 @@ declare
   g       record;
   r       record;
   v       jsonb;
-  c       jsonb;
   v_paid  int;
+  v_http  int := 0;   -- o que o serviço respondeu (0 = não respondeu ou nem foi chamado)
 begin
   -- se outro pedido igual já está conferindo este, não espera nem repete
   select * into o from public.ticket_orders where id = p_order for update skip locked;
   if o.id is null or o.status = 'pago' or o.final_at is not null then
     return;
   end if;
-  -- sem cobrança no PagBank: só o prazo decide
+  -- sem cobrança no Mercado Pago: só o prazo decide
   if o.gateway_order = '' then
     if o.expires_at <= now() then
       update public.ticket_orders
@@ -1581,34 +1559,32 @@ begin
     return;
   end if;
 
-  select * into g from public.ticket_gateway(o.gateway_env);
-  if g.token is not null then
-    select * into r from public.ticket_http('GET', g.base || '/orders/' || o.gateway_order, g.token, null, 5000);
+  select * into g from public.ticket_gateway_service();
+  if g.url is not null and g.chave is not null and o.gateway_order ~ '^[A-Za-z0-9_-]{6,64}$' then
+    select * into r from public.ticket_http('GET', g.url || '/pedido/' || o.gateway_order, g.chave, null, 8000);
+    v_http := r.status;
     update public.ticket_orders set checked_at = now() where id = o.id;
-    if r.status = 200 then
+    if v_http = 200 then
       v := public.ticket_jsonb(r.content);
-      for c in select x from jsonb_array_elements(case when jsonb_typeof(v -> 'charges') = 'array' then v -> 'charges' else '[]'::jsonb end) x loop
-        if c ->> 'status' = 'PAID' then
-          v_paid := greatest(
-            case when (c #>> '{amount,summary,paid}') ~ '^[0-9]{1,9}$' then (c #>> '{amount,summary,paid}')::int else 0 end,
-            case when (c #>> '{amount,value}') ~ '^[0-9]{1,9}$' then (c #>> '{amount,value}')::int else 0 end);
-          if v_paid >= o.total_cents then
-            perform public.ticket_order_paid(o.id, '', coalesce(c ->> 'id', ''), v_paid,
-              case when (c ->> 'paid_at') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' then (c ->> 'paid_at')::timestamptz else now() end);
-            return;
-          end if;
+      -- pago: pedido "processed" no Mercado Pago, com o código deste pedido e o valor inteiro pago
+      if v ->> 'ok' = 'true' and v ->> 'status' = 'processed' and upper(coalesce(v ->> 'ref', '')) = o.code then
+        v_paid := case when (v ->> 'paid_cents') ~ '^[0-9]{1,9}$' then (v ->> 'paid_cents')::int else 0 end;
+        if v_paid >= o.total_cents then
+          perform public.ticket_order_paid(o.id, '', coalesce(v ->> 'payment_id', ''), v_paid,
+            case when (v ->> 'paid_at') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' then (v ->> 'paid_at')::timestamptz else now() end);
+          return;
         end if;
-      end loop;
+      end if;
     end if;
   end if;
 
   -- não foi pago. Passou do prazo: os ingressos voltam a ficar à venda na hora.
-  -- O pedido só é encerrado 2 minutos depois do prazo, com o PagBank respondendo (um Pix pago no último
+  -- O pedido só é encerrado 2 minutos depois do prazo, com o Mercado Pago respondendo (um Pix pago no último
   -- segundo ainda é reconhecido), ou 1 dia depois, de qualquer jeito.
   if o.expires_at <= now() then
     update public.ticket_orders
       set status = case when status = 'aguardando' then 'expirado' else status end,
-          final_at = case when (o.expires_at + interval '2 minutes' <= now() and r.status = 200)
+          final_at = case when (o.expires_at + interval '2 minutes' <= now() and v_http = 200)
                             or o.expires_at + interval '1 day' <= now() then now() else final_at end
       where id = o.id;
   end if;
@@ -2063,7 +2039,8 @@ begin
     return json_build_object('ok', false, 'error', 'muitos_pedidos');
   end if;
   select s.pix_minutes into v_minutes from public.ticket_settings s where s.id = 1;
-  v_minutes := coalesce(v_minutes, 30);
+  -- o Mercado Pago só aceita Pix com prazo de 30 minutos ou mais
+  v_minutes := greatest(coalesce(v_minutes, 30), 30);
 
   -- daqui para baixo, qualquer problema desfaz tudo (inclusive o cancelamento do pedido anterior)
   begin
@@ -2110,7 +2087,7 @@ begin
     insert into public.ticket_orders (code, account_id, event_id, total_cents, buyer_name, buyer_email, buyer_cpf, buyer_phone,
                                       expires_at, gateway)
     values (v_code, v_acc, e.id, v_total::int, a.name, a.email, a.cpf, a.phone,
-            now() + make_interval(mins => v_minutes), case when v_total = 0 then 'gratis' else 'pagbank' end)
+            now() + make_interval(mins => v_minutes), case when v_total = 0 then 'gratis' else 'mercadopago' end)
     returning id into v_order;
     insert into public.ticket_order_items (order_id, type_id, position, type_name, unit_cents, quantity)
     select v_order, x.id, row_number() over (order by x.position, x.created_at)::int, x.name, x.price_cents,
@@ -2128,8 +2105,8 @@ begin
 end;
 $$;
 
--- gera o Pix do pedido no PagBank (se ainda não gerou) e devolve o pedido.
--- Separado da criação do pedido para a reserva dos ingressos não depender de o PagBank responder rápido.
+-- gera o Pix do pedido no Mercado Pago (se ainda não gerou) e devolve o pedido.
+-- Separado da criação do pedido para a reserva dos ingressos não depender de o Mercado Pago responder rápido.
 create or replace function public.ticket_order_pix(p_token text, p_code text)
 returns json
 language plpgsql
@@ -2140,13 +2117,12 @@ as $$
 declare
   v_acc   uuid := public.ticket_account_from_token(p_token);
   o       public.ticket_orders;
-  s       public.ticket_settings;
   g       record;
   r       record;
   v       jsonb;
   v_text  text;
-  v_shape text;
-  v_other text;
+  v_exp   timestamptz;
+  v_min   int;
 begin
   if v_acc is null then
     return json_build_object('ok', false, 'error', 'sessao');
@@ -2169,42 +2145,38 @@ begin
     return json_build_object('ok', false, 'error', 'pix', 'order', public.ticket_order_json(o.id));
   end if;
 
-  select * into s from public.ticket_settings x where x.id = 1;
-  select * into g from public.ticket_gateway(null);
-  if g.token is null then
-    update public.ticket_orders set gateway_error = 'Falta o token do PagBank (' || g.env || ').' where id = o.id;
+  select * into g from public.ticket_gateway_service();
+  if g.url is null or g.chave is null then
+    update public.ticket_orders set gateway_error = 'O pagamento ainda não foi ligado ao Mercado Pago (Admin, Eventos e ingressos, Pagamento).' where id = o.id;
     return json_build_object('ok', false, 'error', 'pagamento_indisponivel', 'order', public.ticket_order_json(o.id));
   end if;
 
-  v_shape := coalesce(s.pix_shape, 'charges');
-  select * into r from public.ticket_http('POST', g.base || '/orders', g.token,
-    public.ticket_pix_body(o.id, v_shape, s.notify_url)::text, 9000);
-  v := public.ticket_jsonb(r.content);
-  v_text := case when r.status between 200 and 299 then public.ticket_pix_text(v) else '' end;
+  -- O Mercado Pago só aceita Pix com prazo de 30 minutos ou mais. Se sobrar menos que isso (o normal, porque
+  -- o prazo começou a contar na criação do pedido), a reserva é esticada até o Pix vencer: assim o Pix e a
+  -- reserva vencem juntos e ninguém paga um pedido que o site já deu como vencido.
+  v_exp := greatest(o.expires_at, now() + interval '30 minutes');
+  v_min := ceil(extract(epoch from (v_exp - now())) / 60.0)::int;
 
-  -- o PagBank recusou o formato (erro 4xx que não é de token): tenta uma vez no outro formato da documentação
-  if v_text = '' and r.status between 400 and 499 and r.status not in (401, 403, 429) then
-    v_other := case when v_shape = 'charges' then 'qr_codes' else 'charges' end;
-    select * into r from public.ticket_http('POST', g.base || '/orders', g.token,
-      public.ticket_pix_body(o.id, v_other, s.notify_url)::text, 9000);
-    v := public.ticket_jsonb(r.content);
-    v_text := case when r.status between 200 and 299 then public.ticket_pix_text(v) else '' end;
-    if v_text <> '' then
-      update public.ticket_settings set pix_shape = v_other where id = 1;
-    end if;
-  end if;
+  select * into r from public.ticket_http('POST', g.url || '/pix', g.chave, public.ticket_gateway_body(o.id, v_min)::text, 12000);
+  v := public.ticket_jsonb(r.content);
+  v_text := case when r.status = 200 and v ->> 'ok' = 'true' and coalesce(v ->> 'id', '') <> '' then coalesce(v ->> 'pix', '') else '' end;
 
   if v_text = '' then
     update public.ticket_orders
       set gateway_tries = gateway_tries + 1, gateway_tried_at = now(),
-          gateway_error = left('HTTP ' || r.status || ': ' || regexp_replace(r.content, '\s+', ' ', 'g'), 600)
+          gateway_error = left(case
+            when r.status = 0 then 'O serviço de pagamento não respondeu (' || r.content || ').'
+            when r.status in (401, 403) then 'O serviço de pagamento recusou a chave do banco. No admin, abra Pagamento e clique em Ligar de novo.'
+            when coalesce(v ->> 'erro', '') <> '' then v ->> 'erro'
+            else 'HTTP ' || r.status || ': ' || regexp_replace(r.content, '\s+', ' ', 'g') end, 600)
       where id = o.id;
     return json_build_object('ok', false, 'error', 'pix', 'order', public.ticket_order_json(o.id));
   end if;
   update public.ticket_orders
-    set pix_text = v_text, gateway_env = g.env,
-        gateway_order = coalesce(v ->> 'id', ''),
-        gateway_charge = coalesce(v #>> '{charges,0,id}', ''),
+    set pix_text = v_text, gateway = 'mercadopago', gateway_env = coalesce(nullif(v ->> 'env', ''), 'producao'),
+        gateway_order = v ->> 'id',
+        gateway_charge = coalesce(v ->> 'payment_id', ''),
+        expires_at = v_exp,
         gateway_tries = gateway_tries + 1, gateway_tried_at = now(), gateway_error = ''
     where id = o.id;
   return json_build_object('ok', true, 'order', public.ticket_order_json(o.id));
@@ -2259,7 +2231,7 @@ begin
   end if;
   -- antes de cancelar, confere se o Pix não acabou de ser pago
   perform public.ticket_order_sync(v_id, 0);
-  -- com cobrança criada no PagBank, o pedido continua sendo conferido até o prazo: se o Pix for pago
+  -- com cobrança criada no Mercado Pago, o pedido continua sendo conferido até o prazo: se o Pix for pago
   -- mesmo depois de cancelado, o pedido volta a valer
   update public.ticket_orders
     set status = 'cancelado', final_at = case when gateway_order = '' then now() else final_at end
@@ -2367,8 +2339,10 @@ begin
 end;
 $$;
 
--- aviso do PagBank (webhook). Não confia no que chega: só descobre de qual pedido é e pergunta ao PagBank.
-create or replace function public.ticket_pagbank_webhook(jsonb)
+-- aviso de pagamento (webhook). O Mercado Pago avisa o serviço de pagamento, que confere a assinatura e
+-- repassa para cá só o código do pedido. Não confia no que chega: só descobre de qual pedido é e pergunta
+-- ao Mercado Pago (pelo serviço) antes de confirmar qualquer coisa.
+create or replace function public.ticket_gateway_webhook(jsonb)
 returns json
 language plpgsql
 security definer
@@ -2376,13 +2350,13 @@ set search_path = ''
 set statement_timeout = '20s'
 as $$
 declare
-  v_ref text := upper(left(coalesce($1 ->> 'reference_id', $1 #>> '{charges,0,reference_id}', ''), 40));
   v_gid text := left(coalesce($1 ->> 'id', ''), 80);
+  v_ref text := upper(left(coalesce($1 ->> 'ref', ''), 40));
   v_id  uuid;
 begin
   select o.id into v_id from public.ticket_orders o
-    where (v_ref <> '' and o.code = v_ref)
-       or (v_gid <> '' and (o.gateway_order = v_gid or o.gateway_charge = v_gid))
+    where (v_gid <> '' and o.gateway_order = v_gid) or (v_ref <> '' and o.code = v_ref)
+    order by (o.gateway_order = v_gid) desc
     limit 1;
   if v_id is not null then
     perform public.ticket_order_sync(v_id, 2);
@@ -2682,12 +2656,12 @@ end;
 $$;
 
 -- ações do admin num pedido:
---   conferir  -> pergunta ao PagBank agora
+--   conferir  -> pergunta ao Mercado Pago agora
 --   confirmar -> marca como pago à mão (pago em dinheiro, cortesia...) e emite os ingressos.
 --                Num pedido que já tinha sido pago e foi cancelado, desfaz o cancelamento.
 --                Erro esgotado: o pedido não segura mais os ingressos (cancelado ou fora do prazo) e não sobrou
 --                quantidade. O admin aumenta a quantidade no evento e confirma de novo.
---   cancelar  -> cancela o pedido e os ingressos dele (o estorno do dinheiro é feito no painel do PagBank)
+--   cancelar  -> cancela o pedido e os ingressos dele (o estorno do dinheiro é feito no painel do Mercado Pago)
 --   reenviar  -> manda de novo o e-mail de confirmação
 create or replace function public.admin_ticket_order_action(p_order uuid, p_action text, p_note text default '')
 returns json
@@ -2710,7 +2684,7 @@ begin
   end if;
   if p_action = 'conferir' then
     -- pedido já encerrado sem pagamento: abre de novo só para esta consulta.
-    -- Pedido que foi pago e o admin cancelou fica como está: o PagBank ainda responde "pago" enquanto o
+    -- Pedido que foi pago e o admin cancelou fica como está: o Mercado Pago ainda responde "pago" enquanto o
     -- estorno não é feito, e a consulta traria o pedido de volta sem ninguém pedir.
     if o.status <> 'pago' and o.final_at is not null and o.gateway_order <> '' and o.paid_at is null then
       update public.ticket_orders set final_at = null where id = o.id;
@@ -2891,7 +2865,7 @@ begin
 end;
 $$;
 
--- como está o pagamento: ambiente, se cada token já foi guardado (o token em si nunca volta), prazo do Pix
+-- como está o pagamento: se o banco já foi ligado ao serviço de pagamento (a chave em si nunca volta) e o prazo do Pix
 create or replace function public.admin_ticket_gateway_get()
 returns json
 language plpgsql
@@ -2907,14 +2881,16 @@ begin
   end if;
   select * into s from public.ticket_settings x where x.id = 1;
   return json_build_object(
-    'ok', true, 'env', s.gateway_env, 'pix_minutes', s.pix_minutes, 'notify_url', s.notify_url,
-    'has_sandbox', exists (select 1 from vault.decrypted_secrets d where d.name = 'pagbank_token_sandbox' and btrim(coalesce(d.decrypted_secret, '')) <> ''),
-    'has_producao', exists (select 1 from vault.decrypted_secrets d where d.name = 'pagbank_token_producao' and btrim(coalesce(d.decrypted_secret, '')) <> ''),
+    'ok', true, 'pix_minutes', greatest(s.pix_minutes, 30), 'service_url', s.service_url,
+    'linked', (s.service_url <> '' and exists (select 1 from vault.decrypted_secrets d
+                 where d.name = 'pagamento_chave' and btrim(coalesce(d.decrypted_secret, '')) <> '')),
     'cron', exists (select 1 from pg_extension x where x.extname = 'pg_cron'));
 end;
 $$;
 
--- guarda o ambiente, o prazo do Pix, o endereço de aviso e, se vier, o token (direto no cofre)
+-- guarda o que vier: o prazo do Pix (pix_minutes) e/ou a ligação com o serviço de pagamento
+-- (service_url + service_key; a chave vai direto para o cofre). Quem manda a ligação é o próprio serviço,
+-- em nome do admin que clicou em "Ligar": a chave nunca passa pelo navegador.
 create or replace function public.admin_ticket_gateway_save(p json)
 returns json
 language plpgsql
@@ -2922,69 +2898,75 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_env    text := coalesce(p ->> 'env', '');
-  v_min    text := btrim(coalesce(p ->> 'pix_minutes', ''));
-  v_notify text := btrim(coalesce(p ->> 'notify_url', ''));
-  v_which  text;
-  v_token  text;
-  v_sid    uuid;
+  v     jsonb := coalesce(p::jsonb, '{}'::jsonb);
+  v_min text := btrim(coalesce(v ->> 'pix_minutes', ''));
+  v_url text := regexp_replace(btrim(coalesce(v ->> 'service_url', '')), '/+$', '');
+  v_key text := btrim(coalesce(v ->> 'service_key', ''));
+  v_sid uuid;
 begin
   if not coalesce(public.is_admin(), false) then
     return json_build_object('ok', false, 'error', 'permissao');
   end if;
-  if v_env not in ('sandbox', 'producao') then
-    return json_build_object('ok', false, 'error', 'ambiente');
-  end if;
-  if v_min !~ '^[0-9]{2,4}$' or v_min::int not between 10 and 1440 then
+  if v ? 'pix_minutes' and (v_min !~ '^[0-9]{2,4}$' or v_min::int not between 30 and 1440) then
     return json_build_object('ok', false, 'error', 'prazo');
   end if;
-  if v_notify <> '' and (v_notify !~ '^https://' or length(v_notify) > 600) then
-    return json_build_object('ok', false, 'error', 'aviso');
-  end if;
-  foreach v_which in array array['sandbox', 'producao'] loop
-    v_token := btrim(coalesce(p ->> ('token_' || v_which), ''));
-    if v_token <> '' then
-      if length(v_token) < 20 or length(v_token) > 400 or v_token ~ '\s' then
-        return json_build_object('ok', false, 'error', 'token');
-      end if;
-      select s.id into v_sid from vault.secrets s where s.name = 'pagbank_token_' || v_which;
-      if v_sid is null then
-        perform vault.create_secret(v_token, 'pagbank_token_' || v_which, 'Token do PagBank (ingressos de eventos, ' || v_which || ')');
-      else
-        perform vault.update_secret(v_sid, v_token);
-      end if;
+  if v ? 'service_url' or v ? 'service_key' then
+    if v_url !~ '^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$' or length(v_url) > 300 then
+      return json_build_object('ok', false, 'error', 'endereco');
     end if;
-  end loop;
-  update public.ticket_settings set gateway_env = v_env, pix_minutes = v_min::int, notify_url = v_notify where id = 1;
+    if length(v_key) < 32 or length(v_key) > 300 or v_key ~ '\s' then
+      return json_build_object('ok', false, 'error', 'chave');
+    end if;
+    select s.id into v_sid from vault.secrets s where s.name = 'pagamento_chave';
+    if v_sid is null then
+      perform vault.create_secret(v_key, 'pagamento_chave', 'Chave do serviço de pagamento (ingressos de eventos)');
+    else
+      perform vault.update_secret(v_sid, v_key);
+    end if;
+    update public.ticket_settings set service_url = v_url where id = 1;
+  end if;
+  if v ? 'pix_minutes' then
+    update public.ticket_settings set pix_minutes = v_min::int where id = 1;
+  end if;
   return json_build_object('ok', true);
 end;
 $$;
 
--- testa o token do ambiente escolhido: pergunta ao PagBank por um pedido que não existe.
--- 404 = token aceito; 401/403 = token recusado.
+-- testa o pagamento de ponta a ponta: o banco chama o serviço, e o serviço pergunta ao Mercado Pago
+-- se as credenciais valem e se a conta aceita Pix (tem chave Pix cadastrada).
 create or replace function public.admin_ticket_gateway_test()
 returns json
 language plpgsql
 security definer
 set search_path = ''
-set statement_timeout = '20s'
+set statement_timeout = '25s'
 as $$
 declare
   g record;
   r record;
+  v jsonb;
 begin
   if not coalesce(public.is_admin(), false) then
     return json_build_object('ok', false, 'error', 'permissao');
   end if;
-  select * into g from public.ticket_gateway(null);
-  if g.token is null then
-    return json_build_object('ok', false, 'error', 'sem_token', 'env', g.env);
+  select * into g from public.ticket_gateway_service();
+  if g.url is null or g.chave is null then
+    return json_build_object('ok', false, 'error', 'desligado');
   end if;
-  select * into r from public.ticket_http('GET', g.base || '/orders/ORDE_00000000-0000-0000-0000-000000000000', g.token, null, 8000);
-  return json_build_object(
-    'ok', r.status in (200, 400, 404),
-    'error', case when r.status in (200, 400, 404) then null when r.status in (401, 403) then 'token' when r.status = 0 then 'rede' else 'resposta' end,
-    'env', g.env, 'http', r.status);
+  select * into r from public.ticket_http('GET', g.url || '/conta', g.chave, null, 20000);
+  v := coalesce(public.ticket_jsonb(r.content), '{}'::jsonb);
+  if r.status = 200 and v ->> 'ok' = 'true' then
+    return json_build_object('ok', true, 'env', coalesce(v ->> 'env', ''), 'account', coalesce(v ->> 'conta', ''),
+                             'pix', case v ->> 'pix' when 'true' then true when 'false' then false end);
+  end if;
+  -- "detail": o motivo que o serviço deu (ex.: o Mercado Pago não respondeu), para o admin entender
+  return json_build_object('ok', false, 'http', r.status,
+    'error', case when r.status = 0 then 'servico'
+                  when r.status in (401, 403) then 'chave'
+                  when v ->> 'erro' = 'token' then 'token'
+                  else 'resposta' end,
+    'detail', case when r.status not in (0, 401, 403) and coalesce(v ->> 'erro', '') not in ('', 'token')
+                   then left(regexp_replace(v ->> 'erro', '\s+', ' ', 'g'), 300) else '' end);
 end;
 $$;
 
@@ -3006,11 +2988,10 @@ revoke execute on function public.ticket_session_new(uuid) from public, anon, au
 revoke execute on function public.ticket_send_code(text, text, text) from public, anon, authenticated;
 revoke execute on function public.ticket_check_code(text, text, text) from public, anon, authenticated;
 revoke execute on function public.ticket_pass_ok(text) from public, anon, authenticated;
-revoke execute on function public.ticket_gateway(text) from public, anon, authenticated;
+revoke execute on function public.ticket_gateway_service() from public, anon, authenticated;
 revoke execute on function public.ticket_http(text, text, text, text, int) from public, anon, authenticated;
 revoke execute on function public.ticket_jsonb(text) from public, anon, authenticated;
-revoke execute on function public.ticket_pix_text(jsonb) from public, anon, authenticated;
-revoke execute on function public.ticket_pix_body(uuid, text, text) from public, anon, authenticated;
+revoke execute on function public.ticket_gateway_body(uuid, int) from public, anon, authenticated;
 revoke execute on function public.ticket_url(text) from public, anon, authenticated;
 revoke execute on function public.ticket_code_fmt(text) from public, anon, authenticated;
 revoke execute on function public.ticket_qr(text) from public, anon, authenticated;
@@ -3049,7 +3030,7 @@ revoke execute on function public.ticket_order_create(text, uuid, json) from pub
 revoke execute on function public.ticket_order_pix(text, text) from public;
 revoke execute on function public.ticket_order_status(text, text) from public;
 revoke execute on function public.ticket_order_cancel(text, text) from public;
-revoke execute on function public.ticket_pagbank_webhook(jsonb) from public;
+revoke execute on function public.ticket_gateway_webhook(jsonb) from public;
 revoke execute on function public.ticket_public(text) from public;
 revoke execute on function public.ticket_pdf(text) from public;
 revoke execute on function public.ticket_order_pdf(text, text) from public;
@@ -3069,7 +3050,7 @@ grant execute on function public.ticket_order_create(text, uuid, json) to anon, 
 grant execute on function public.ticket_order_pix(text, text) to anon, authenticated;
 grant execute on function public.ticket_order_status(text, text) to anon, authenticated;
 grant execute on function public.ticket_order_cancel(text, text) to anon, authenticated;
-grant execute on function public.ticket_pagbank_webhook(jsonb) to anon, authenticated;
+grant execute on function public.ticket_gateway_webhook(jsonb) to anon, authenticated;
 grant execute on function public.ticket_public(text) to anon, authenticated;
 grant execute on function public.ticket_pdf(text) to anon, authenticated;
 grant execute on function public.ticket_order_pdf(text, text) to anon, authenticated;
@@ -3096,11 +3077,26 @@ grant execute on function public.admin_ticket_gateway_get() to authenticated;
 grant execute on function public.admin_ticket_gateway_save(json) to authenticated;
 grant execute on function public.admin_ticket_gateway_test() to authenticated;
 
+-- instalação feita quando o pagamento era pelo PagBank: as funções daquela época não são mais usadas.
+-- Elas continuam no banco (este arquivo não apaga nada), mas ninguém de fora consegue chamar.
+do $$
+declare
+  f text;
+begin
+  foreach f in array array['public.ticket_pagbank_webhook(jsonb)', 'public.ticket_gateway(text)',
+                           'public.ticket_pix_text(jsonb)', 'public.ticket_pix_body(uuid, text, text)'] loop
+    if to_regprocedure(f) is not null then
+      execute 'revoke execute on function ' || f || ' from public, anon, authenticated';
+    end if;
+  end loop;
+end;
+$$;
+
 -- =========================================================
 -- CONFERÊNCIA DE MINUTO EM MINUTO (pg_cron)
 -- Confirma o pagamento mesmo se a pessoa fechar a página antes de o Pix cair.
 -- Se o pg_cron não puder ser ligado, o resto continua funcionando: a página do comprador e o aviso
--- do PagBank também confirmam o pagamento, e o admin tem o botão "Conferir pagamento".
+-- do Mercado Pago também confirmam o pagamento, e o admin tem o botão "Conferir pagamento".
 -- =========================================================
 do $$
 begin

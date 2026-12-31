@@ -63,7 +63,7 @@ O que dá para editar pelo painel, sem mexer em código:
 | Quem somos | história, fundadores (com foto) e números |
 | Planos de leitura | planos da Bíblia em dias (estudo + leituras) |
 | GRs no mapa | os GRs do mapa (`/grs`): tipo, líder, endereço, dia e horário; tipos e cores |
-| Eventos e ingressos | os eventos com ingresso (`/eventos`): capa, descrição, tipos e preços de ingresso; pedidos; Portaria (ler o QR code na entrada); Pagamento (PagBank) |
+| Eventos e ingressos | os eventos com ingresso (`/eventos`): capa, descrição, tipos e preços de ingresso; pedidos; Portaria (ler o QR code na entrada); Pagamento (Mercado Pago) |
 | Administradores | quem pode entrar no painel |
 
 - Fotos enviadas pelo painel são reduzidas automaticamente (pode mandar foto do celular).
@@ -500,7 +500,7 @@ carga em massa.
 ## Eventos e ingressos
 
 Endereço: **`/eventos`** (ex.: `chamachurch.com.br/eventos`). Venda de ingresso dos eventos da igreja (ex.:
-conferência), com pagamento por **Pix pelo PagBank (PagSeguro)**. Quem compra **não precisa ser membro**: é
+conferência), com pagamento por **Pix pelo Mercado Pago**. Quem compra **não precisa ser membro**: é
 qualquer pessoa, de qualquer igreja. A página ainda não está no menu do site (chega-se pelo endereço).
 
 **O que o visitante vê:**
@@ -511,10 +511,11 @@ qualquer pessoa, de qualquer igreja. A página ainda não está no menu do site 
   "Esgotado"; quando faltam poucos, "Últimos ingressos". Ingresso de R$ 0,00 aparece como "Gratuito".
 - **Conta de quem compra:** e-mail e senha. Na primeira vez a pessoa escreve nome, e-mail, CPF, WhatsApp e
   senha, e confirma o e-mail com um **código de 6 números** que chega na hora. Depois entra só com e-mail e
-  senha. Tem "Esqueci a senha" (também por código). O CPF é pedido porque o PagBank exige para gerar o Pix.
+  senha. Tem "Esqueci a senha" (também por código). O CPF é pedido porque o Mercado Pago usa para gerar o Pix.
   Essa conta é separada da Área do Membro e do admin.
 - **Pagamento:** a tela mostra o **QR code do Pix**, o **Pix copia e cola** e o tempo que falta (30 minutos,
-  dá para mudar no admin). Os ingressos ficam reservados nesse prazo. Quando o pagamento cai, a tela muda
+  dá para aumentar no admin; o Mercado Pago não aceita Pix com menos de 30). Os ingressos ficam reservados
+  nesse prazo. Se a pessoa demorar para abrir o Pix, a reserva é esticada para ele valer pelo menos 30 minutos. Quando o pagamento cai, a tela muda
   sozinha para "Pagamento confirmado!" (a página confere a cada 5 segundos, não precisa atualizar). Se a pessoa
   fechar a página e pagar, vale do mesmo jeito: o ingresso chega por e-mail e fica em **Meus ingressos**.
 - **O ingresso:** um por pessoa, com o nome do evento, o tipo, o nome de quem comprou, o local, um **QR code**
@@ -525,8 +526,9 @@ qualquer pessoa, de qualquer igreja. A página ainda não está no menu do site 
 - **Meus ingressos** (`/eventos/#ingressos`) e **Minha conta** (`/eventos/#conta`: dados, senha e sair).
 
 **Como o pagamento é confirmado (para ninguém entrar sem pagar):** o pedido só vira "pago" depois que o banco
-do site **pergunta ao PagBank** e ele responde que foi pago, no valor certo. O aviso que o PagBank manda
-(webhook) só serve de gatilho para essa pergunta: um aviso falso não libera ingresso. De reserva, o banco
+do site **pergunta ao Mercado Pago** (pelo serviço de pagamento, ver abaixo) e ele responde que o pedido foi
+pago, no valor certo. O aviso que o Mercado Pago manda (webhook) só serve de gatilho para essa pergunta: um
+aviso falso não libera ingresso. De reserva, o banco
 confere sozinho, a cada minuto, os pedidos que estão esperando. Se o Pix for pago depois do prazo (ou depois de
 a pessoa cancelar), o ingresso é emitido do mesmo jeito, porque o dinheiro entrou. Pedido não pago no prazo
 devolve os ingressos para a venda.
@@ -542,14 +544,15 @@ devolve os ingressos para a venda.
   pedido não é apagado: desligue "À venda". Evento que já teve pedido também não é excluído.
 - **Pedidos:** quem comprou, o quê, a situação (Pago, Aguardando o Pix, Expirado, Cancelado), busca, filtro e
   **Baixar planilha (CSV)**. O Pix é confirmado sozinho; os botões são para o que foge do normal:
-  *Conferir pagamento* (pergunta ao PagBank na hora), *Confirmar à mão* (pagou em dinheiro, cortesia),
+  *Conferir pagamento* (pergunta ao Mercado Pago na hora), *Confirmar à mão* (pagou em dinheiro, cortesia),
   *Reenviar e-mail* e *Cancelar pedido*. Cancelar aqui **não devolve o dinheiro**: a devolução é feita no
-  painel do PagBank. Pedido pago e cancelado ganha o botão *Desfazer cancelamento*. Confirmar à mão um pedido
+  painel do Mercado Pago. Pedido pago e cancelado ganha o botão *Desfazer cancelamento*. Confirmar à mão um pedido
   cancelado ou fora do prazo só passa se ainda sobrar ingresso (o banco não vende além da quantidade; aumente
   a quantidade no evento e confirme de novo).
-- **Pagamento (PagBank):** ambiente (Teste ou Produção), os tokens (só de escrita: o que foi guardado nunca
-  volta para a tela), prazo do Pix, o botão **Testar token** e o aviso se a conferência de minuto em minuto
-  está ligada.
+- **Pagamento (Mercado Pago):** mostra se o site está **ligado** ao serviço de pagamento, com os botões
+  **Ligar ao Mercado Pago** e **Testar** (confere se as credenciais valem e se a conta tem chave Pix), o prazo
+  do Pix (de 30 minutos a 1 dia), o endereço de aviso (webhook) e o aviso se a conferência de minuto em minuto
+  está ligada. As credenciais do Mercado Pago **não passam por essa tela**: ficam no Easypanel.
 
 **Portaria (entrada do evento):** **`/admin/#portaria`** (dá para salvar na tela inicial do celular de quem fica
 na porta). Liga a câmera, aponta para o QR code do ingresso (na tela do celular ou no papel) e a tela fica
@@ -570,26 +573,57 @@ painel inteiro. Combine isso com quem vai ficar na porta, ou tire a pessoa da li
    nada, e pode rodar de novo. A conferência de minuto em minuto usa a extensão **pg_cron**: o arquivo tenta
    ligar sozinho; se não conseguir, ligue em Supabase → Database → Extensions e rode o arquivo de novo. A
    tela de Pagamento do admin mostra se ela está "Ligada". Sem ela, o Pix ainda é confirmado pela página de
-   quem compra e pelo aviso do PagBank.
-2. **PagBank:** o **token de produção** é gerado na conta PagBank da igreja, em Vendas → Integrações → Gerar
-   Token; o **token de teste** fica no portal de desenvolvedores (`portaldev.pagbank.com.br`, aba Tokens). Cole
-   no **Admin → Eventos e ingressos → Pagamento (PagBank)**. Confira também se a conta tem uma chave Pix cadastrada
-   (o PagBank pede para gerar Pix). O token vai para o cofre do Supabase (Vault): o site nunca vê e o admin não mostra
-   de volta. Use primeiro o ambiente **Teste** e faça uma compra; depois mude para **Produção**.
-3. **Aviso do PagBank (webhook):** o endereço já vem preenchido na tela de Pagamento. É o que o site manda
-   junto de cada Pix; não precisa cadastrar nada no painel do PagBank.
-4. **E-mail:** usa o mesmo Resend da Área do Membro (`nao-responda@chamachurch.com.br`). Atenção ao limite
+   quem compra e pelo aviso do Mercado Pago.
+2. **Serviço de pagamento (Easypanel):** as credenciais do Mercado Pago ficam num serviço separado do site,
+   o **`eventos-pagamento`** (código na pasta `pagamento/`). Crie o serviço no Easypanel apontando para este
+   repositório, pasta `/pagamento`, porta 8080, e preencha as variáveis da tabela abaixo. O site sabe onde
+   ele está por `pagamentoUrl`, em `js/config.js`. Para conferir: abra `<endereço do serviço>/saude` (mostra
+   só o que está configurado, sem nenhum segredo).
+3. **Ligar e testar:** no **Admin → Eventos e ingressos → Pagamento (Mercado Pago)**, clique em **Ligar ao
+   Mercado Pago**. O serviço confere se quem clicou é admin e grava ele mesmo, no cofre do banco (Vault), o
+   endereço e a chave dele: a chave não passa pelo navegador. Depois clique em **Testar**. A conta do
+   Mercado Pago precisa ter uma **chave Pix cadastrada** (aplicativo do Mercado Pago → Pix → Minhas chaves):
+   sem ela o Mercado Pago recusa gerar o Pix, e o "Testar" avisa.
+4. **Aviso do Mercado Pago (webhook):** no painel do Mercado Pago (Suas integrações → o aplicativo →
+   Webhooks → Configurar notificações), em "Modo produção", cadastre o endereço que aparece na tela de
+   Pagamento (`<endereço do serviço>/webhook/mercadopago`) e marque o evento **Order (Mercado Pago)**. Ao
+   salvar, o painel mostra a **assinatura secreta**: copie para a variável `MP_WEBHOOK_SECRET` do serviço e
+   implante de novo. Sem o aviso o pagamento é confirmado do mesmo jeito (pela página de quem compra e pela
+   conferência de minuto em minuto), só que alguns segundos depois.
+5. **E-mail:** usa o mesmo Resend da Área do Membro (`nao-responda@chamachurch.com.br`). Atenção ao limite
    do plano do Resend: no plano gratuito são 100 e-mails por dia, e cada compra manda 1 (mais 1 do código, na
    primeira vez de cada pessoa). Para um evento grande, vale subir o plano no mês das vendas.
 
-Arquivos: `eventos/` (página, visual e código da compra), `eventos/ingresso/` (página do ingresso). Banco:
+Arquivos: `eventos/` (página, visual e código da compra), `eventos/ingresso/` (página do ingresso),
+`pagamento/` (o serviço de pagamento: `servidor.mjs` e `Dockerfile`). Banco:
 `supabase/eventos.sql` (tabelas `ticket_events`, `ticket_types`, `ticket_accounts`, `ticket_orders`,
 `ticket_order_items`, `tickets` e `ticket_settings`; funções `tickets_*` e `ticket_*` para a página,
 `admin_ticket_*` para o painel). O QR code e o PDF do ingresso são montados **dentro do banco**
 (`ticket_qr` e `ticket_pdf_*`), sem serviço de fora. A tabela `events` que já existia é a Agenda da página
 inicial e não tem nada a ver com os ingressos.
 
-Serviços de fora: **PagBank** (API de Pedidos, só chamada pelo banco) e **Resend** (e-mail). Na página, a
+Variáveis do serviço `eventos-pagamento` no Easypanel:
+
+| Variável | Para que serve |
+| --- | --- |
+| `MP_ACCESS_TOKEN` | Access Token de **produção** do Mercado Pago (Suas integrações → o aplicativo → Credenciais de produção). É o segredo que gera o Pix e consulta os pagamentos. |
+| `MP_PUBLIC_KEY` | Public Key do mesmo aplicativo. O Pix não usa; fica guardada junto. |
+| `MP_WEBHOOK_SECRET` | A "assinatura secreta" da tela de webhooks do Mercado Pago. Com ela o serviço recusa aviso que não veio do Mercado Pago. |
+| `PAGAMENTO_CHAVE` | Um texto longo e sorteado (32 caracteres ou mais). É a senha que o banco apresenta ao serviço; o botão "Ligar" copia para o cofre do banco. Trocou aqui, clique em "Ligar de novo" no admin. |
+| `PAGAMENTO_URL` | O endereço público do próprio serviço (`https://...`). É o que o banco passa a chamar. |
+| `SUPABASE_URL`, `SUPABASE_KEY` | O banco do site (os mesmos valores de `js/config.js`). |
+| `ORIGENS` | Endereços do site que podem chamar o "Ligar", separados por vírgula. Vazio: `chamachurch.com.br` e `www.chamachurch.com.br`. |
+
+Como as peças conversam: a página e o admin falam só com o banco (Supabase). Para gerar um Pix ou saber se
+ele foi pago, o **banco** chama o serviço (`/pix`, `/pedido/...`), apresentando a `PAGAMENTO_CHAVE`; o
+serviço chama o Mercado Pago (API de Orders) com o Access Token. O serviço não guarda nada: os pedidos moram
+no banco. Nenhuma credencial do Mercado Pago fica no site, no GitHub ou no banco. Para trocar de conta do
+Mercado Pago, basta mudar as variáveis e implantar o serviço de novo.
+
+O pagamento começou pelo PagBank e passou para o Mercado Pago em 31/12/2026. Se existir algum pedido daquela
+época, ele continua na lista, marcado como "Pix (PagBank)".
+
+Serviços de fora: **Mercado Pago** (API de Orders, só chamada pelo serviço de pagamento) e **Resend** (e-mail). Na página, a
 biblioteca que desenha o QR code vem do jsDelivr, com trava de versão (a mesma do mapa de GRs). Na portaria, o
 celular que não lê QR code sozinho (iPhone) baixa a biblioteca jsQR, também do jsDelivr e com trava.
 

@@ -1905,7 +1905,7 @@
 
   /* =======================================================
      EVENTOS E INGRESSOS (página /eventos)
-     Eventos com ingresso vendido pelo site, pago por Pix (PagBank). Aqui ficam: a lista dos eventos,
+     Eventos com ingresso vendido pelo site, pago por Pix (Mercado Pago). Aqui ficam: a lista dos eventos,
      o editor do evento e dos ingressos, os pedidos, a portaria (ler o QR code na entrada) e o pagamento.
      Tudo passa pelas funções admin_ticket_* do banco (supabase/eventos.sql). Excluir evento ou ingresso
      é direto na tabela: o banco recusa se já teve pedido.
@@ -1998,17 +1998,13 @@
     return true;
   }
 
-  // aviso no topo da lista: pagamento em teste ou sem token
+  // aviso no topo da lista: pagamento ainda não ligado
   async function tkGatewayNote(box) {
     const paint = (g) => {
       if (!g || !box.isConnected) return;
-      const amb = g.env === 'producao' ? 'produção' : 'teste';
-      const has = g.env === 'producao' ? g.has_producao : g.has_sandbox;
-      box.innerHTML = !has
-        ? `<div class="a-tk-note a-tk-note--warn"><p><strong>O pagamento ainda não está ligado.</strong> Falta guardar o token do PagBank (ambiente de ${amb}). Sem ele, o Pix não é gerado e ninguém consegue pagar.</p><button type="button" class="btn btn--white btn--sm" data-tk-pay>Abrir Pagamento</button></div>`
-        : g.env !== 'producao'
-          ? '<div class="a-tk-note"><p><strong>O pagamento está em modo de teste.</strong> Os Pix gerados não valem dinheiro de verdade. Quando for vender, mude para Produção em “Pagamento (PagBank)”.</p></div>'
-          : '';
+      box.innerHTML = g.linked
+        ? ''
+        : '<div class="a-tk-note a-tk-note--warn"><p><strong>O pagamento ainda não está ligado.</strong> Falta ligar o site ao Mercado Pago. Sem isso, o Pix não é gerado e ninguém consegue pagar.</p><button type="button" class="btn btn--white btn--sm" data-tk-pay>Abrir Pagamento</button></div>';
       box.querySelector('[data-tk-pay]')?.addEventListener('click', () => showTkPay());
     };
     paint(tk.gateway);
@@ -2026,7 +2022,7 @@
     document.fonts?.ready?.then(() => { if (tkOn()) showTab(); });   // a letra do site chega depois e muda as larguras
     const main = mainEl();
     main.innerHTML = `
-      ${headHTML('Eventos e ingressos', 'Eventos com ingresso vendido pelo site (chamachurch.com.br/eventos), pago por Pix. Crie o evento e os ingressos, acompanhe os pedidos e, no dia, use a Portaria para ler o QR code de quem chega.', `<div class="a-head__btns"><a class="btn btn--gray" href="../eventos/" target="_blank" rel="noopener">${icon('a-ext')}Ver a página</a><button class="btn btn--gray" type="button" data-tk-pay>Pagamento (PagBank)</button><button class="btn btn--gray" type="button" data-tk-door>Portaria</button><button class="btn btn--white" type="button" data-tk-new>${icon('a-plus')}Novo evento</button></div>`)}
+      ${headHTML('Eventos e ingressos', 'Eventos com ingresso vendido pelo site (chamachurch.com.br/eventos), pago por Pix. Crie o evento e os ingressos, acompanhe os pedidos e, no dia, use a Portaria para ler o QR code de quem chega.', `<div class="a-head__btns"><a class="btn btn--gray" href="../eventos/" target="_blank" rel="noopener">${icon('a-ext')}Ver a página</a><button class="btn btn--gray" type="button" data-tk-pay>Pagamento (Mercado Pago)</button><button class="btn btn--gray" type="button" data-tk-door>Portaria</button><button class="btn btn--white" type="button" data-tk-new>${icon('a-plus')}Novo evento</button></div>`)}
       <div data-tk-note></div>
       <div class="a-list a-tk-list" data-list><p class="a-loading">Carregando…</p></div>`;
     const list = main.querySelector('[data-list]');
@@ -2103,8 +2099,8 @@
         <div class="a-tk-type__grid">
           <label class="a-field a-tk-type__name"><span>Nome do ingresso</span><input type="text" data-f="name" maxlength="80" value="${esc(t.name || '')}" placeholder="Ex.: Entrada liberada" autocomplete="off"></label>
           <label class="a-field"><span>Preço (R$)</span><input type="text" inputmode="decimal" data-f="price" value="${esc(tkPriceInput(isNew ? null : t.price_cents))}" placeholder="50,00" autocomplete="off"><small class="a-hint">0 = gratuito</small></label>
-          <label class="a-field"><span>Quantidade</span><input type="text" inputmode="numeric" data-f="quantity" value="${t.quantity == null ? '' : esc(t.quantity)}" placeholder="Sem limite" autocomplete="off"><small class="a-hint">Vazio = sem limite</small></label>
-          <label class="a-field"><span>Máximo por pedido</span><input type="text" inputmode="numeric" data-f="max" value="${esc(t.max_per_order || 10)}" autocomplete="off"><small class="a-hint">De 1 a 50</small></label>
+          <label class="a-field"><span>Quantidade à venda</span><input type="text" inputmode="numeric" data-f="quantity" value="${t.quantity == null ? '' : esc(t.quantity)}" placeholder="Ex.: 200" autocomplete="off"><small class="a-hint">Quantos existem para vender. Vazio = sem limite.</small></label>
+          <label class="a-field"><span>Máximo por pedido</span><input type="text" inputmode="numeric" data-f="max" value="${esc(t.max_per_order || 10)}" autocomplete="off"><small class="a-hint">Quantos uma pessoa compra de uma vez (de 1 a 50).</small></label>
           <label class="a-field a-tk-type__desc"><span>Descrição (opcional)</span><input type="text" data-f="description" maxlength="300" value="${esc(t.description || '')}" placeholder="Ex.: Acesso às três noites, lugar livre" autocomplete="off"></label>
           <label class="a-toggle a-tk-type__on"><input type="checkbox" data-f="active" ${t.active === false ? '' : 'checked'}><span class="a-toggle__track"></span>À venda</label>
         </div>
@@ -2351,7 +2347,7 @@
     // célula que começa com = + - @ ganha um apóstrofo: o Excel não trata como fórmula
     const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; return `"${s.replace(/"/g, '""')}"`; };
     const head = ['Pedido', 'Situação', 'Feito em', 'Pago em', 'Comprador', 'E-mail', 'WhatsApp', 'Valor do pedido', 'Forma', 'Ingresso', 'Código do ingresso', 'Situação do ingresso', 'Entrou em', 'Anotação'];
-    const forma = { pagbank: 'Pix (PagBank)', gratis: 'Gratuito', manual: 'Confirmado à mão' };
+    const forma = { mercadopago: 'Pix (Mercado Pago)', pagbank: 'Pix (PagBank)', gratis: 'Gratuito', manual: 'Confirmado à mão' };
     const lines = [head.map(cell).join(';')];
     orders.forEach((o) => {
       const base = [o.code, TK_STATUS[o.status] || o.status, tkDate(o.created_at), tkDate(o.paid_at), o.buyer_name, o.buyer_email, tkPhone(o.buyer_phone), (o.total_cents / 100).toFixed(2).replace('.', ','), forma[o.gateway] || o.gateway];
@@ -2418,9 +2414,11 @@
         return;
       }
       list.innerHTML = rows.map((o) => {
-        const forma = o.gateway === 'gratis' ? 'Gratuito' : o.gateway === 'manual' ? 'Confirmado à mão' : `Pix (PagBank${o.gateway_env === 'sandbox' ? ', teste' : ''})`;
+        // pedidos de antes da troca continuam aparecendo como PagBank
+        const gwNome = o.gateway === 'pagbank' ? 'PagBank' : 'Mercado Pago';
+        const forma = o.gateway === 'gratis' ? 'Gratuito' : o.gateway === 'manual' ? 'Confirmado à mão' : `Pix (${gwNome}${o.gateway_env === 'sandbox' ? ', teste' : ''})`;
         const wa = String(o.buyer_phone || '').replace(/\D/g, '');
-        // pedido que foi pago e depois cancelado: não oferece "Conferir pagamento" (o PagBank ainda diria "pago" e o pedido voltaria sozinho)
+        // pedido que foi pago e depois cancelado: não oferece "Conferir pagamento" (o Mercado Pago ainda diria "pago" e o pedido voltaria sozinho)
         const undone = o.status === 'cancelado' && !!o.paid_at;
         const acts = [
           o.status !== 'pago' && o.gateway_order && !undone ? '<button class="btn btn--gray btn--sm" type="button" data-act="conferir">Conferir pagamento</button>' : '',
@@ -2439,7 +2437,7 @@
           </div>
           <p class="a-tk-order__meta">Pedido <b>${esc(o.code)}</b> · ${esc(tkDate(o.created_at))} · ${esc(o.items.map((i) => `${i.quantity}\u00a0×\u00a0${i.name}`).join(', '))} · ${esc(forma)}${o.status === 'pago' ? ` · ${o.email_sent ? 'e-mail enviado' : 'e-mail ainda não saiu'}` : ''}${o.status === 'aguardando' ? ` · reservado até ${esc(tkHour(o.expires_at))}` : ''}</p>
           ${o.note ? `<p class="a-tk-order__meta">Anotação: ${esc(o.note)}</p>` : ''}
-          ${o.gateway_error && o.status !== 'pago' ? `<p class="a-error">O PagBank não gerou o Pix deste pedido. Resposta: ${esc(o.gateway_error)}</p>` : ''}
+          ${o.gateway_error && o.status !== 'pago' ? `<p class="a-error">O Pix deste pedido não foi gerado. Motivo: ${esc(o.gateway_error)}</p>` : ''}
           ${o.tickets?.length ? `<ul class="a-tk-tix">${o.tickets.map((t) => `
             <li><a href="../eventos/ingresso/?c=${esc(t.code)}" target="_blank" rel="noopener">${esc(tkCode(t.code))}</a><span>${esc(t.name)}</span>${t.status !== 'valido' || o.status !== 'pago' ? '<em>Cancelado</em>' : t.checked_in_at ? `<em class="is-in">Entrou · ${esc(tkClock(t.checked_in_at))}</em>` : '<em>Ainda não entrou</em>'}</li>`).join('')}</ul>` : ''}
           ${acts ? `<div class="a-tk-order__acts">${acts}</div>` : ''}
@@ -2483,7 +2481,7 @@
           : prompt(`Confirmar à mão o pedido de ${o.buyer_name} (${o.total_cents ? money(o.total_cents) : 'gratuito'})?\n\nUse quando a pessoa pagou de outro jeito (dinheiro, Pix direto, cortesia). Os ingressos saem na hora e ela recebe o e-mail.\n\nEscreva uma anotação para lembrar depois:`, 'Pagou em dinheiro');
         if (note === null) return;
       } else if (act === 'cancelar') {
-        if (!confirm(`Cancelar o pedido ${o.code}, de ${o.buyer_name}?\n\nOs ingressos dele deixam de valer na portaria.${o.status === 'pago' && o.gateway === 'pagbank' ? '\n\nAtenção: aqui só o pedido é cancelado. A devolução do dinheiro é feita por você, no painel do PagBank.' : ''}`)) return;
+        if (!confirm(`Cancelar o pedido ${o.code}, de ${o.buyer_name}?\n\nOs ingressos dele deixam de valer na portaria.${o.status === 'pago' && (o.gateway === 'mercadopago' || o.gateway === 'pagbank') ? `\n\nAtenção: aqui só o pedido é cancelado. A devolução do dinheiro é feita por você, no painel do ${o.gateway === 'pagbank' ? 'PagBank' : 'Mercado Pago'}.` : ''}`)) return;
       }
       const label = b.textContent;
       b.disabled = true;
@@ -2498,7 +2496,7 @@
           return;
         }
         if (!r?.ok) throw new Error({ envio: 'O e-mail não saiu agora. Tente de novo em instantes.', nao_pago: 'Este pedido não está pago.', nao_encontrado: 'Este pedido não existe mais.' }[r?.error] || 'Não foi possível fazer isso agora.');
-        toast(act === 'conferir' ? (r.status === 'pago' ? 'Pagamento confirmado pelo PagBank! Os ingressos foram emitidos.' : `O PagBank ainda não recebeu esse pagamento. Situação: ${TK_STATUS[r.status] || r.status}.`)
+        toast(act === 'conferir' ? (r.status === 'pago' ? 'Pagamento confirmado pelo Mercado Pago! Os ingressos foram emitidos.' : `O Mercado Pago ainda não recebeu esse pagamento. Situação: ${TK_STATUS[r.status] || r.status}.`)
           : act === 'confirmar' ? 'Pedido confirmado. Os ingressos foram emitidos e enviados por e-mail.'
             : act === 'cancelar' ? 'Pedido cancelado.' : 'E-mail enviado de novo.', act === 'conferir' && r.status !== 'pago');
         await load(true);
@@ -2938,66 +2936,57 @@
     main.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => showTkDoor(b.dataset.id)));
   }
 
-  /* ---------- pagamento (PagBank) ---------- */
+  /* ---------- pagamento (Mercado Pago) ----------
+     As credenciais do Mercado Pago não passam por aqui: ficam no serviço de pagamento (pasta pagamento/,
+     no Easypanel). Esta tela liga o banco a esse serviço, testa e guarda o prazo do Pix. */
   async function showTkPay() {
     closeTk();
     tkHash('ingressos');
     const main = mainEl();
-    const hook = `${CFG.supabaseUrl}/rest/v1/rpc/ticket_pagbank_webhook?apikey=${CFG.supabaseKey}`;
+    const SVC = String(CFG.pagamentoUrl || '').replace(/\/+$/, '');
     let dirty = false;
 
-    function render(g) {
+    function render(g, test) {
       dirty = false;
-      const tokenHint = (has) => (has ? '<span class="a-tk-yes">Já guardado.</span> Para trocar, cole o token novo aqui.' : '<span class="a-tk-no">Falta guardar.</span> Cole o token aqui.');
       main.innerHTML = `
         ${tkBackBtn('Eventos e ingressos')}
-        ${headHTML('Pagamento (PagBank)', 'Os ingressos são pagos por Pix, pelo PagBank (PagSeguro). Aqui você escolhe o ambiente, guarda o token da conta e define quanto tempo a pessoa tem para pagar.')}
+        ${headHTML('Pagamento (Mercado Pago)', 'Os ingressos são pagos por Pix, pelo Mercado Pago. O dinheiro cai na conta do Mercado Pago da igreja. Aqui você liga o pagamento, testa e define quanto tempo a pessoa tem para pagar.')}
         <form class="a-planed" novalidate>
           <section class="a-card a-gred">
-            <div class="a-field"><span id="tk-amb">Ambiente</span>
-              <div class="a-tk-env" role="radiogroup" aria-labelledby="tk-amb">
-                <label class="a-tk-env__opt"><input type="radio" name="env" value="sandbox" ${g.env !== 'producao' ? 'checked' : ''}><span><strong>Teste</strong><small>Para experimentar sem dinheiro de verdade. O Pix gerado é de mentira: ninguém paga nada.</small></span></label>
-                <label class="a-tk-env__opt"><input type="radio" name="env" value="producao" ${g.env === 'producao' ? 'checked' : ''}><span><strong>Produção</strong><small>Para vender de verdade. O dinheiro dos ingressos cai na conta do PagBank da igreja.</small></span></label>
-              </div>
+            <p class="a-tk-line"><span class="${g.linked ? 'a-tk-yes' : 'a-tk-no'}">${g.linked ? 'Ligado.' : 'Não ligado.'}</span> ${g.linked
+              ? 'O site está ligado ao serviço de pagamento, que fala com o Mercado Pago. Clique em “Testar” para conferir se está tudo certo.'
+              : 'Falta ligar o site ao serviço de pagamento. Clique em “Ligar ao Mercado Pago”: sem isso, o Pix não é gerado e ninguém consegue pagar.'}</p>
+            <div class="a-tk-payacts">
+              <button type="button" class="btn ${g.linked ? 'btn--gray' : 'btn--white'}" data-link-btn>${g.linked ? 'Ligar de novo' : 'Ligar ao Mercado Pago'}</button>
+              <button type="button" class="btn ${g.linked ? 'btn--white' : 'btn--gray'}" data-test-btn>Testar</button>
             </div>
-            <label class="a-field"><span>Token de teste</span><input type="text" name="token_sandbox" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="Cole aqui o token do ambiente de teste">
-              <small class="a-hint">${tokenHint(g.has_sandbox)}</small></label>
-            <label class="a-field"><span>Token de produção</span><input type="text" name="token_producao" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="Cole aqui o token da conta de verdade">
-              <small class="a-hint">${tokenHint(g.has_producao)}</small></label>
-            <p class="a-hint">O token fica guardado no cofre do banco e nunca mais aparece em nenhuma tela: nem aqui, nem no site.</p>
+            <div class="a-tk-test ${test ? test.cls : ''}" data-test ${test ? '' : 'hidden'}>${test ? esc(test.text) : ''}</div>
             <label class="a-field a-tk-short"><span>Prazo para pagar o Pix (em minutos)</span><input type="text" inputmode="numeric" name="pix_minutes" value="${esc(g.pix_minutes || 30)}" autocomplete="off">
-              <small class="a-hint">De 10 a 1440 (1 dia). Enquanto o prazo corre, os ingressos do pedido ficam reservados para a pessoa.</small></label>
-            <div class="a-tk-test" data-test hidden></div>
+              <small class="a-hint">De 30 a 1440 (1 dia). O Mercado Pago não aceita Pix com menos de 30 minutos. Enquanto o prazo corre, os ingressos do pedido ficam reservados para a pessoa.</small></label>
           </section>
 
           <section class="a-card a-tk-how">
-            <h2 class="a-tk-h2">Onde pegar o token</h2>
-            <ol>
-              <li><strong>Produção:</strong> entre na conta do PagBank da igreja (pagbank.com.br) e vá em <strong>Vendas → Integrações → Gerar Token</strong>. Copie o token inteiro e cole no campo “Token de produção”.</li>
-              <li><strong>Teste:</strong> entre em <strong>portaldev.pagbank.com.br</strong> com a mesma conta, abra a área de testes (sandbox) e copie o token de teste.</li>
-              <li>Clique em <strong>Salvar</strong> e depois em <strong>Testar token</strong>: o painel pergunta ao PagBank se o token vale.</li>
-            </ol>
-            <p class="a-hint">Faça uma compra de teste no ambiente “Teste” antes de mudar para “Produção”.</p>
+            <h2 class="a-tk-h2">Onde ficam as credenciais</h2>
+            <p class="a-tk-line">As credenciais da conta do Mercado Pago (Public Key e Access Token) ficam guardadas no servidor, nas variáveis do serviço de pagamento, no Easypanel. Elas não aparecem em nenhuma tela: nem aqui, nem no site, nem no banco.</p>
+            <p class="a-hint">Para trocar de conta ou de credencial: mude as variáveis do serviço no Easypanel, implante o serviço de novo e clique em “Testar” aqui.</p>
           </section>
 
           <section class="a-card a-tk-how">
             <h2 class="a-tk-h2">Como o site fica sabendo que o Pix foi pago</h2>
-            <p class="a-tk-line"><span class="${g.cron ? 'a-tk-yes' : 'a-tk-no'}">${g.cron ? 'Ligada.' : 'Desligada.'}</span> Conferência de minuto em minuto: o banco pergunta ao PagBank pelos pedidos em aberto, mesmo com a página do comprador fechada.${g.cron ? '' : ' Para ligar: no Supabase, em Database → Extensions, ligue “pg_cron” e rode de novo o arquivo supabase/eventos.sql. Sem ela, o pagamento ainda é confirmado pela página do comprador e pelo aviso do PagBank.'}</p>
-            <div class="a-field"><span>Endereço de aviso do PagBank</span><code class="a-tk-hook">${esc(hook)}</code>
-              <small class="a-hint">Preenchido sozinho e salvo junto: vai em cada cobrança, e é por ele que o PagBank avisa o site na hora em que o Pix cai. O site nunca confia só no aviso: sempre pergunta ao PagBank antes de confirmar.</small></div>
+            <p class="a-tk-line"><span class="${g.cron ? 'a-tk-yes' : 'a-tk-no'}">${g.cron ? 'Ligada.' : 'Desligada.'}</span> Conferência de minuto em minuto: o banco pergunta ao Mercado Pago pelos pedidos em aberto, mesmo com a página do comprador fechada.${g.cron ? '' : ' Para ligar: no Supabase, em Database → Extensions, ligue “pg_cron” e rode de novo o arquivo supabase/eventos.sql. Sem ela, o pagamento ainda é confirmado pela página do comprador e pelo aviso do Mercado Pago.'}</p>
+            ${SVC ? `<div class="a-field"><span>Endereço de aviso do Mercado Pago (webhook)</span><code class="a-tk-hook">${esc(SVC)}/webhook/mercadopago</code>
+              <small class="a-hint">É o endereço cadastrado no painel do Mercado Pago (Suas integrações → Webhooks, evento “Order (Mercado Pago)”). Por ele o Mercado Pago avisa o site na hora em que o Pix cai. O site nunca confia só no aviso: sempre pergunta ao Mercado Pago antes de confirmar.</small></div>` : ''}
           </section>
 
           <div class="a-planed__foot">
             <span class="a-hint" data-save-status></span>
-            <button type="button" class="btn btn--gray" data-test-btn>Testar token</button>
-            <button type="submit" class="btn btn--white">Salvar</button>
+            <button type="submit" class="btn btn--white">Salvar prazo</button>
           </div>
         </form>`;
       const form = main.querySelector('form');
       const status = form.querySelector('[data-save-status]');
-      const testBox = form.querySelector('[data-test]');
-      const markDirty = () => { dirty = true; status.textContent = 'Alterações ainda não salvas.'; };
-      state.leaveGuard = () => !dirty || confirm('Sair sem salvar as alterações do pagamento?');
+      const markDirty = () => { dirty = true; status.textContent = 'Prazo ainda não salvo.'; };
+      state.leaveGuard = () => !dirty || confirm('Sair sem salvar o prazo do Pix?');
       form.addEventListener('input', markDirty);
       form.addEventListener('change', markDirty);
       main.querySelector('[data-back]').addEventListener('click', () => {
@@ -3005,63 +2994,101 @@
         state.leaveGuard = null;
         showTickets();
       });
-
-      async function save() {
-        const f = form.elements;
-        const env = f.env.value === 'producao' ? 'producao' : 'sandbox';
-        const mins = f.pix_minutes.value.trim();
-        if (!/^\d{2,4}$/.test(mins) || +mins < 10 || +mins > 1440) { toast('O prazo do Pix vai de 10 a 1440 minutos.', true); f.pix_minutes.focus(); return null; }
-        const payload = { env, pix_minutes: +mins, notify_url: /^https:\/\//.test(hook) ? hook : '', token_sandbox: f.token_sandbox.value.trim(), token_producao: f.token_producao.value.trim() };
-        const r = await tkRpc('admin_ticket_gateway_save', { p: payload });
-        if (!r?.ok) {
-          toast({ token: 'O token parece incompleto: ele tem pelo menos 20 letras e números, sem espaços. Copie de novo, inteiro.', prazo: 'O prazo do Pix vai de 10 a 1440 minutos.', ambiente: 'Escolha o ambiente: Teste ou Produção.', aviso: 'O endereço de aviso não foi aceito.' }[r?.error] || 'Não foi possível salvar.', true);
-          return null;
-        }
-        const fresh = await tkLoadGateway();
-        dirty = false;
-        state.leaveGuard = null;
-        return fresh;
-      }
-      const showTest = (cls, text) => { testBox.hidden = false; testBox.className = `a-tk-test ${cls}`; testBox.textContent = text; };
+      // mostra o resultado de um teste sem perder o que a pessoa digitou no prazo
+      const showTest = (cls, text) => {
+        const box = form.querySelector('[data-test]');
+        box.hidden = false;
+        box.className = `a-tk-test ${cls}`;
+        box.textContent = text;
+        box.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      };
 
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         const btn = form.querySelector('[type="submit"]');
+        const mins = form.elements.pix_minutes.value.trim();
+        if (!/^\d{2,4}$/.test(mins) || +mins < 30 || +mins > 1440) { toast('O prazo do Pix vai de 30 a 1440 minutos.', true); form.elements.pix_minutes.focus(); return; }
         btn.disabled = true;
         btn.textContent = 'Salvando…';
         try {
-          const fresh = await save();
-          if (fresh) {
-            const has = fresh.env === 'producao' ? fresh.has_producao : fresh.has_sandbox;
-            render(fresh);
-            toast(has ? 'Pagamento salvo.' : `Salvo, mas falta o token de ${fresh.env === 'producao' ? 'produção' : 'teste'}: sem ele o Pix não é gerado.`, !has);
+          const r = await tkRpc('admin_ticket_gateway_save', { p: { pix_minutes: +mins } });
+          if (r?.ok) {
+            const fresh = await tkLoadGateway();
+            state.leaveGuard = null;
+            if (tkOn() && form.isConnected) render(fresh);
+            toast('Prazo do Pix salvo.');
             return;
           }
+          toast(r?.error === 'prazo' ? 'O prazo do Pix vai de 30 a 1440 minutos.' : 'Não foi possível salvar.', true);
         } catch (err) {
           toast(errMsg(err), true);
         }
-        if (btn.isConnected) { btn.disabled = false; btn.textContent = 'Salvar'; }
+        if (btn.isConnected) { btn.disabled = false; btn.textContent = 'Salvar prazo'; }
       });
+
+      // pergunta ao banco, que pergunta ao serviço, que pergunta ao Mercado Pago
+      async function runTest() {
+        const r = await tkRpc('admin_ticket_gateway_test');
+        if (!tkOn() || !form.isConnected) return;
+        const conta = r?.account ? ` (conta ${r.account})` : '';
+        const teste = r?.env === 'sandbox' ? ' Atenção: as credenciais são de teste, então os Pix gerados não valem dinheiro de verdade.' : '';
+        if (r?.ok && r.pix === false) showTest('a-error', `O Mercado Pago aceitou as credenciais${conta}, mas a conta ainda não tem chave Pix cadastrada. Sem ela, o Pix não é gerado. Cadastre uma chave Pix no aplicativo do Mercado Pago (Pix → Minhas chaves) e teste de novo.`);
+        else if (r?.ok) showTest('a-ok', `Tudo certo: o Mercado Pago aceitou as credenciais${conta}${r.pix === true ? ' e a conta aceita Pix' : ''}.${teste}`);
+        else if (r?.error === 'desligado') showTest('a-error', 'O pagamento ainda não foi ligado. Clique em “Ligar ao Mercado Pago”.');
+        else if (r?.error === 'servico') showTest('a-error', 'O serviço de pagamento não respondeu. Tente de novo em instantes. Se continuar, confira no Easypanel se o serviço está no ar.');
+        else if (r?.error === 'chave') showTest('a-error', 'O serviço de pagamento não reconheceu a chave guardada no banco. Clique em “Ligar de novo”.');
+        else if (r?.error === 'token') showTest('a-error', 'O Mercado Pago recusou as credenciais guardadas no serviço. Confira o Access Token nas variáveis do serviço, no Easypanel.');
+        else showTest('a-error', r?.detail ? `O teste não passou: ${String(r.detail).replace(/[.\s]+$/, '')}. Tente de novo em instantes.` : `O serviço de pagamento respondeu de um jeito inesperado (código ${r?.http ?? '?'}). Tente de novo em instantes.`);
+      }
       form.querySelector('[data-test-btn]').addEventListener('click', async (e) => {
         const btn = e.currentTarget;
         btn.disabled = true;
         btn.textContent = 'Testando…';
+        try { await runTest(); } catch (err) { if (form.isConnected) showTest('a-error', errMsg(err)); } finally {
+          if (btn.isConnected) { btn.disabled = false; btn.textContent = 'Testar'; }
+        }
+      });
+
+      // "Ligar": o serviço de pagamento confere com o banco se quem pediu é admin e grava ele mesmo, no cofre
+      // do banco, o endereço e a chave dele. A chave não passa por este navegador.
+      form.querySelector('[data-link-btn]').addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        const label = btn.textContent;
+        if (!SVC) { showTest('a-error', 'Falta o endereço do serviço de pagamento no arquivo js/config.js (pagamentoUrl).'); return; }
+        const minsTyped = dirty ? form.elements.pix_minutes.value : null;
+        btn.disabled = true;
+        btn.textContent = 'Ligando…';
         try {
-          // com alteração ainda não salva (token colado, ambiente trocado), salva antes: o teste usa o que está guardado
-          if (dirty && !(await save())) return;
-          const r = await tkRpc('admin_ticket_gateway_test');
-          const amb = r?.env === 'producao' ? 'produção' : 'teste';
-          if (dirty === false && !form.isConnected) return;
-          const done = (cls, text) => { render(tk.gateway || g); const box = mainEl().querySelector('[data-test]'); if (box) { box.hidden = false; box.className = `a-tk-test ${cls}`; box.textContent = text; box.scrollIntoView({ block: 'center', behavior: 'smooth' }); } };
-          if (r?.ok) done('a-ok', `Token aceito pelo PagBank (ambiente de ${amb}). Está tudo certo para gerar o Pix.`);
-          else if (r?.error === 'sem_token') done('a-error', `Falta guardar o token de ${amb}. Cole o token no campo e clique em Salvar.`);
-          else if (r?.error === 'token') done('a-error', `O PagBank recusou o token de ${amb}. Confira se copiou o token inteiro e se ele é mesmo do ambiente de ${amb}.`);
-          else if (r?.error === 'rede') done('a-error', 'O PagBank não respondeu agora. Tente de novo em instantes.');
-          else done('a-error', `O PagBank respondeu de um jeito inesperado (código ${r?.http ?? '?'}). Tente de novo em instantes.`);
+          const { data: { session } } = await sb.auth.getSession();
+          if (!session) { showTest('a-error', 'Sua sessão venceu. Saia e entre de novo no painel.'); return; }
+          let st = 0, j = null;
+          try {
+            const res = await fetch(`${SVC}/parear`, { method: 'POST', headers: { authorization: `Bearer ${session.access_token}` } });
+            st = res.status;
+            j = await res.json().catch(() => null);
+          } catch { st = 0; }
+          if (!tkOn() || !form.isConnected) return;
+          if (st === 200 && j?.ok) {
+            const fresh = await tkLoadGateway();
+            if (!tkOn() || !form.isConnected) return;
+            render(fresh, { cls: 'a-hint', text: 'Ligado. Testando com o Mercado Pago…' });
+            // o prazo que a pessoa estava digitando volta para o campo
+            if (minsTyped !== null) { const f2 = mainEl().querySelector('form'); f2.elements.pix_minutes.value = minsTyped; f2.elements.pix_minutes.dispatchEvent(new Event('input', { bubbles: true })); }
+            mainEl().querySelector('[data-test-btn]')?.click();
+            return;
+          }
+          showTest('a-error', {
+            sessao: 'Sua sessão venceu. Saia e entre de novo no painel.',
+            permissao: 'Seu usuário não tem permissão para ligar o pagamento.',
+            configuracao: 'O serviço de pagamento ainda não está pronto: faltam variáveis no Easypanel (credenciais do Mercado Pago, chave ou endereço).',
+            banco_antigo: 'O banco ainda não recebeu a atualização do pagamento. Rode o arquivo supabase/eventos.sql no Supabase e tente de novo.',
+            banco: 'O banco não aceitou a ligação agora. Tente de novo em instantes.',
+            muitas: 'Muitas tentativas seguidas. Espere um minuto e tente de novo.',
+          }[j?.erro] || (st === 0 ? 'Não consegui falar com o serviço de pagamento. Confira no Easypanel se ele está no ar e tente de novo.' : `O serviço de pagamento respondeu de um jeito inesperado (código ${st}).`));
         } catch (err) {
-          showTest('a-error', errMsg(err));
+          if (form.isConnected) showTest('a-error', errMsg(err));
         } finally {
-          if (btn.isConnected) { btn.disabled = false; btn.textContent = 'Testar token'; }
+          if (btn.isConnected) { btn.disabled = false; btn.textContent = label; }
         }
       });
     }
