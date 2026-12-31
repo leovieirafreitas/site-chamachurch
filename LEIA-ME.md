@@ -519,9 +519,13 @@ qualquer pessoa, de qualquer igreja. A página ainda não está no menu do site 
   sozinha para "Pagamento confirmado!" (a página confere a cada 5 segundos, não precisa atualizar). Se a pessoa
   fechar a página e pagar, vale do mesmo jeito: o ingresso chega por e-mail e fica em **Meus ingressos**.
 - **Cartão de crédito (quando ligado no admin):** a tela de pagamento passa a ter a escolha **Pix** ou
-  **Cartão de crédito**, e o Pix só é gerado se a pessoa escolher Pix. No cartão, abre o **formulário do
-  próprio Mercado Pago** (número, validade, código, nome, CPF do titular e as parcelas, com o valor de cada
-  uma). O valor de cada parcela aparece antes de ela confirmar. Quem paga a **taxa do cartão** e os **juros
+  **Cartão de crédito**, e o Pix só é gerado se a pessoa escolher Pix. No cartão, a pessoa primeiro escolhe
+  **em quantas vezes** quer pagar (a pergunta "Em quantas vezes?" já vem em **1x, à vista**, e cada opção
+  mostra o valor da parcela e o total) e depois preenche o **formulário do próprio Mercado Pago** (número,
+  validade, código, nome e CPF do titular). As opções são as que o Mercado Pago aceita para aquele valor
+  (parcela mínima de R$ 5), até o limite que o admin escolheu: a página lê essa tabela direto do Mercado Pago,
+  com a chave pública. Se a tabela não responder, a escolha das parcelas volta a ser feita dentro do
+  formulário do Mercado Pago, depois do número do cartão. Quem paga a **taxa do cartão** e os **juros
   das parcelas** (a igreja ou quem compra) é escolha do admin: veja "Pagamento (Mercado Pago)" mais abaixo.
   Quando a taxa do cartão fica com quem compra, o botão do cartão, o resumo do pedido e o formulário já
   mostram o valor com a taxa ("Taxa do cartão" e "Total no cartão"); no Pix o valor não muda.

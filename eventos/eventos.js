@@ -724,6 +724,41 @@
     }
     return mpLoading;
   }
+  // Tabela de parcelas do Mercado Pago para um valor: em quantas vezes dá para dividir e quanto fica cada parcela.
+  // A página lê direto do Mercado Pago, com a chave pública (a mesma tabela que o formulário dele usa), para a
+  // pessoa escolher as parcelas antes de digitar o cartão. Sem resposta, vale a escolha do próprio formulário.
+  const planCache = {};
+  function loadPlans(key, cents) {
+    const k = `${key}:${cents}`;
+    if (planCache[k]) return planCache[k];
+    const entry = planCache[k] = { list: undefined, wait: null };
+    const read = async (brand) => {
+      const stop = new AbortController();
+      const timer = setTimeout(() => stop.abort(), 5000);
+      try {
+        const r = await fetch(`https://api.mercadopago.com/v1/payment_methods/installments?public_key=${encodeURIComponent(key)}&amount=${(cents / 100).toFixed(2)}&payment_method_id=${brand}`,
+          { headers: { accept: 'application/json' }, signal: stop.signal });
+        if (!r.ok) return 'outra';                       // essa bandeira não respondeu: tenta a seguinte
+        const j = await r.json();
+        const costs = Array.isArray(j) && j[0] && Array.isArray(j[0].payer_costs) ? j[0].payer_costs : [];
+        const list = [];
+        costs.forEach((c) => {
+          const p = { n: Number(c.installments), each: Math.round(Number(c.installment_amount) * 100), total: Math.round(Number(c.total_amount) * 100) };
+          if (Number.isInteger(p.n) && p.n >= 1 && p.n <= 12 && p.each > 0 && p.total >= cents && !list.some((x) => x.n === p.n)) list.push(p);
+        });
+        list.sort((a, b) => a.n - b.n);
+        return list.length && list[0].n === 1 && list[0].total === cents ? list : 'outra';
+      } catch { return null; } finally { clearTimeout(timer); }
+    };
+    entry.wait = (async () => {
+      let list = await read('master');
+      if (list === 'outra') list = await read('visa');
+      return Array.isArray(list) ? list : null;
+    })().then((list) => { entry.list = list; return list; });   // falhou: vale até recarregar a página (tentar de novo
+    return entry;                                                // no meio derrubaria o formulário já preenchido)
+  }
+  const planText = (p, cents) => (p.n === 1 ? `1x de ${money(p.total)} (à vista)`
+    : p.total > cents ? `${p.n}x de ${money(p.each)} (total ${money(p.total)})` : `${p.n}x de ${money(p.each)} sem juros`);
   const CARD_DATA = 'Confira o número, a validade e o código de segurança do cartão e tente de novo.';
   const CARD_LIMIT = 'O cartão não tem limite para esta compra. Use outro cartão ou pague com Pix.';
   const CARD_NO = {
@@ -759,6 +794,8 @@
     let cardMsg = '';      // aviso em cima do formulário do cartão
     let cardTry = 0;       // muda a cada tentativa: o formulário é montado de novo
     let cardLoad = '';     // '', 'pronto' ou 'falhou'
+    let cardN = 1;         // em quantas vezes a pessoa quer pagar no cartão: começa em 1x (à vista)
+    let planKey = '';      // a tabela de parcelas que esta tela está esperando
     let paying = false;    // cobrança do cartão em andamento: a tela não muda
     let brick = null;
     let mounting = Promise.resolve();   // um formulário de cada vez
@@ -768,16 +805,46 @@
       if (!o.card) way = 'pix';                                   // este evento não aceita cartão
       else if (!way) way = o.pix ? 'pix' : (o.card_state || o.method === 'cartao') ? 'cartao' : '';
     };
+    // as parcelas que a pessoa pode escolher: as que o Mercado Pago aceita para o valor, até o limite do evento.
+    // undefined: ainda lendo; null: sem tabela (vale a escolha do formulário do Mercado Pago); lista: as opções
+    const cardCents = () => (o && o.card ? (o.card.cents || o.total_cents) : 0);
+    const planEntry = () => (o && o.status === 'aguardando' && o.card && o.card.max > 1 ? loadPlans(o.card.key, cardCents()) : null);
+    const plans = () => {
+      const e = planEntry();
+      if (!e) return null;
+      return Array.isArray(e.list) ? e.list.filter((p) => p.n <= o.card.max) : e.list;
+    };
+    const fixN = () => { const l = plans(); if (!Array.isArray(l) || !l.some((p) => p.n === cardN)) cardN = 1; };
+    const planTok = () => { const l = plans(); return l === undefined ? 'lendo' : l === null ? '' : l.map((p) => `${p.n}.${p.total}`).join(','); };
     const sig = () => (o ? [o.status, o.pix || '', pixError, o.tickets.length, o.expires_at, way, cardTry, cardLoad, cardMsg,
-      o.card ? `${o.card.key}:${o.card.max}:${o.card.cents}` : '', o.card_state, o.card_state === 'incerto' && o.card_wait > 0].join('|') : '');
+      o.card ? `${o.card.key}:${o.card.max}:${o.card.cents}` : '', o.card_state, o.card_state === 'incerto' && o.card_wait > 0,
+      way === 'cartao' ? `${cardN}:${planTok()}` : ''].join('|') : '');
     const dropBrick = () => { const b = brick; brick = null; if (b) { try { b.unmount(); } catch { /* já saiu da tela */ } } };
     const draw = () => {
-      if (my !== seq || paying || shown === sig()) return;
+      if (my !== seq || paying) return;
+      fixN();
+      watchPlans();
+      if (shown === sig()) return;
       shown = sig();
       dropBrick();
-      app.innerHTML = o ? drawOrder(o, { pixError, way, cardMsg, cardLoad }) : skeleton();
+      app.innerHTML = o ? drawOrder(o, { pixError, way, cardMsg, cardLoad, plan: { n: cardN, list: plans() } }) : skeleton();
       bindOrder();
     };
+    // quando a tabela de parcelas chega: no cartão a tela é redesenhada (o formulário ainda não abriu, ele espera
+    // por ela); fora dele só o texto do botão do cartão é acertado
+    function watchPlans() {
+      const e = planEntry();
+      if (!e) return;
+      const k = `${o.card.key}:${cardCents()}`;
+      if (planKey === k) return;
+      planKey = k;
+      e.wait.then(() => {
+        if (my !== seq || planKey !== k) return;
+        if (way === 'cartao') return draw();
+        const small = app.querySelector('[data-way="cartao"] small');
+        if (small && o && o.card) small.textContent = wayText(o, plans());
+      });
+    }
     const take = (r) => {
       if (!r.order) return;
       o = orders[code] = r.order;
@@ -849,8 +916,12 @@
     async function openBrick(stale) {
       if (stale()) return;
       try {
-        await loadMp();
+        const entry = planEntry();
+        await Promise.all([loadMp(), entry ? entry.wait : null]);
         if (stale()) return;
+        // com a tabela de parcelas, o formulário abre só com as parcelas escolhidas acima (ele marca sozinho quando
+        // há uma opção só); sem ela, o próprio formulário pergunta as parcelas depois do número do cartão
+        const chosen = Array.isArray(plans()) ? cardN : 0;
         const mp = new window.MercadoPago(o.card.key, { locale: 'pt-BR' });
         // o valor cobrado no cartão: o do pedido, mais a taxa do cartão quando ela fica com quem compra.
         // É o valor que a pessoa vê no formulário, e o banco só cobra se for esse mesmo.
@@ -858,7 +929,7 @@
         const made = await mp.bricks().create('cardPayment', 'ev-brick', {
           initialization: { amount: cents / 100, payer: { email: s.email || '' } },
           customization: {
-            paymentMethods: { minInstallments: 1, maxInstallments: o.card.max, types: { excluded: ['debit_card'] } },
+            paymentMethods: { minInstallments: chosen || 1, maxInstallments: chosen || o.card.max, types: { excluded: ['debit_card'] } },
             visual: {
               hideFormTitle: true,
               texts: { formSubmit: 'Pagar' },
@@ -883,7 +954,7 @@
               paying = true;
               const id = (d.payer && d.payer.identification) || {};
               rpc('ticket_order_card', { p_token: s.token, p_code: code, p_card: {
-                token: d.token, method: d.payment_method_id, installments: d.installments, doc: id.number || '', device: window.MP_DEVICE_SESSION_ID || '', cents,
+                token: d.token, method: d.payment_method_id, installments: Number(d.installments) || chosen || 1, doc: id.number || '', device: window.MP_DEVICE_SESSION_ID || '', cents,
               } }).then((r) => {
                 if (my !== seq) return ok();
                 cardResult(r);
@@ -929,6 +1000,17 @@
         draw();
         if (way === 'pix') load();
       }));
+      const plan = app.querySelector('[data-plan]');
+      if (plan) plan.addEventListener('change', () => {
+        const n = Number(plan.value);
+        if (paying || !(n >= 1)) { plan.value = String(cardN); return; }
+        if (n === cardN) return;
+        cardN = n;
+        cardMsg = '';
+        draw();
+        const now = app.querySelector('[data-plan]');
+        if (now) now.focus();
+      });
       const retry = app.querySelector('[data-card-again]');
       if (retry) retry.addEventListener('click', () => { cardLoad = ''; cardTry++; draw(); });
       const cancel = app.querySelector('[data-cancel]');
@@ -979,7 +1061,12 @@
       ${t.status !== 'valido' ? '<span class="ev-badge ev-badge--off">Cancelado</span>' : t.checked_in_at ? '<span class="ev-badge">Já utilizado</span>' : '<span class="ev-badge ev-badge--ok">Válido</span>'}
       ${icon('e-right')}</a>`).join('')}</div>`;
 
-  function drawOrder(o, { pixError = '', way = 'pix', cardMsg = '', cardLoad = '' } = {}) {
+  // o texto pequeno do botão "Cartão de crédito": até quantas vezes dá para dividir este pedido
+  function wayText(o, list) {
+    const top = Array.isArray(list) ? list.reduce((m, p) => Math.max(m, p.n), 1) : o.card.max;
+    return `${top > 1 ? `À vista ou até ${top}x` : 'À vista'}${o.card.fee_cents > 0 ? ` · mais ${money(o.card.fee_cents)} de taxa` : ''}`;
+  }
+  function drawOrder(o, { pixError = '', way = 'pix', cardMsg = '', cardLoad = '', plan = null } = {}) {
     const ev = o.event || {};
     const back = `<a class="ev-back" href="./?e=${encodeURIComponent(ev.slug || '')}">${icon('e-back')}${esc(ev.title || 'Evento')}</a>`;
     const email = (sess.get() || {}).email || '';
@@ -1035,13 +1122,30 @@
       const note = cardMsg || (o.card_state === 'incerto'
         ? 'Não conseguimos confirmar a tentativa anterior. Antes de tentar de novo, veja no aplicativo do seu cartão se a compra aparece: se aparecer, não pague de novo, os ingressos chegam sozinhos em alguns minutos.'
         : o.card_state === 'recusado' ? cardNo(o.card_error) : '');
-      pay = `${note ? `<div class="ev-msg ev-msg--error" style="margin-bottom:16px">${esc(note)}</div>` : ''}
+      // em quantas vezes: a pessoa escolhe aqui, antes de digitar o cartão, e começa em 1x
+      const cents = o.card.cents || o.total_cents;
+      const list = o.card.max > 1 && plan ? plan.list : null;
+      let pick = '';
+      if (cardLoad !== 'falhou' && list === undefined) {
+        pick = '<div class="ev-plan"><span class="ev-plan__t">Em quantas vezes?</span><div class="ev-wait" style="border:0;margin:0;padding:0"><span class="ev-dot"></span>Carregando as parcelas…</div></div>';
+      } else if (cardLoad !== 'falhou' && list && list.length > 1) {
+        const cur = list.find((p) => p.n === plan.n) || list[0];
+        pick = `<div class="ev-plan"><label class="ev-plan__t" for="ev-plan">Em quantas vezes?</label>
+          <select id="ev-plan" data-plan>${list.map((p) => `<option value="${p.n}"${p.n === cur.n ? ' selected' : ''}>${esc(planText(p, cents))}</option>`).join('')}</select>
+          <p class="ev-plan__note" data-plan-note>${cur.n === 1 ? 'À vista, sem juros. Para parcelar, escolha acima antes de preencher o cartão.'
+            : `${cur.total > cents ? `Total de <strong>${money(cur.total)}</strong>, com ${money(cur.total - cents)} de juros do parcelamento.` : `${cur.n} parcelas sem juros.`} Se o cartão não aceitar, escolha menos parcelas. Ao trocar, os dados do cartão são digitados de novo.`}</p></div>`;
+      } else if (cardLoad !== 'falhou' && list && o.card.max > 1) {
+        pick = '<div class="ev-plan"><span class="ev-plan__t">Pagamento à vista</span><p class="ev-plan__note">Este valor não pode ser parcelado.</p></div>';
+      }
+      pay = `${note ? `<div class="ev-msg ev-msg--error" style="margin-bottom:16px">${esc(note)}</div>` : ''}${pick}
         ${cardLoad === 'falhou'
           ? `<div class="ev-msg ev-msg--error">Não deu para abrir o formulário do cartão. Confira a internet e tente de novo, ou pague com Pix.</div>
              <button class="btn btn--white" type="button" data-card-again style="margin-top:14px">Tentar de novo</button>`
           : `<div class="ev-brick"><div class="ev-wait" data-brick-wait style="border:0;margin:0;padding:0"><span class="ev-dot"></span>Abrindo o formulário do cartão…</div><div id="ev-brick"></div></div>`}
         ${reserve}
-        <p class="ev-muted ev-cardnote">Total de <strong style="color:#fff">${money(o.card.cents || o.total_cents)}</strong> à vista${o.card.max > 1 ? ` ou em até ${o.card.max}x. O valor de cada parcela aparece na escolha das parcelas, antes de você pagar` : ''}.${o.card.fee_cents > 0 ? ` Esse valor já tem ${money(o.card.fee_cents)} de taxa do cartão; no Pix não tem taxa (${money(o.total_cents)}).` : ''} O pagamento é feito pelo Mercado Pago: a igreja não vê nem guarda os dados do seu cartão.</p>`;
+        <p class="ev-muted ev-cardnote">${list
+          ? (o.card.fee_cents > 0 ? `O valor de <strong style="color:#fff">${money(cents)}</strong> já tem ${money(o.card.fee_cents)} de taxa do cartão; no Pix não tem taxa (${money(o.total_cents)}). ` : '')
+          : `Total de <strong style="color:#fff">${money(cents)}</strong> à vista${o.card.max > 1 ? ` ou em até ${o.card.max}x. O valor de cada parcela aparece na escolha das parcelas, antes de você pagar` : ''}.${o.card.fee_cents > 0 ? ` Esse valor já tem ${money(o.card.fee_cents)} de taxa do cartão; no Pix não tem taxa (${money(o.total_cents)}).` : ''} `}O pagamento é feito pelo Mercado Pago: a igreja não vê nem guarda os dados do seu cartão.</p>`;
     } else if (way !== 'pix') {
       pay = `<p class="ev-muted" style="font-size:15px">Escolha acima como você quer pagar.</p>${reserve}`;
     } else if (o.pix) {
@@ -1068,7 +1172,7 @@
     // com cartão ligado, a pessoa escolhe como pagar
     const ways = o.card ? `<div class="ev-ways" role="group" aria-label="Forma de pagamento">
         <button class="ev-way${way === 'pix' ? ' is-on' : ''}" type="button" data-way="pix" aria-pressed="${way === 'pix'}">${icon('e-pix')}<span><strong>Pix</strong><small>Aprovado na hora</small></span></button>
-        <button class="ev-way${way === 'cartao' ? ' is-on' : ''}" type="button" data-way="cartao" aria-pressed="${way === 'cartao'}">${icon('e-card')}<span><strong>Cartão de crédito</strong><small>${o.card.max > 1 ? `Em até ${o.card.max}x` : 'À vista'}${o.card.fee_cents > 0 ? ` · mais ${money(o.card.fee_cents)} de taxa` : ''}</small></span></button>
+        <button class="ev-way${way === 'cartao' ? ' is-on' : ''}" type="button" data-way="cartao" aria-pressed="${way === 'cartao'}">${icon('e-card')}<span><strong>Cartão de crédito</strong><small>${esc(wayText(o, plan ? plan.list : null))}</small></span></button>
       </div>` : '';
     return shell(`${back}<h1 class="ev-h1">${o.card ? 'Pagamento' : 'Pague com Pix'}</h1><p class="ev-sub">Os ingressos estão reservados para você até o fim do prazo.</p>
       <div class="ev-pay">
