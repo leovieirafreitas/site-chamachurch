@@ -1918,6 +1918,9 @@
 
   function closeTk() { if (tk.stop) { const f = tk.stop; tk.stop = null; f(); } }
   const tkOn = () => state.tab === 'ingressos';
+  // link do grupo do WhatsApp do evento (só quem pagou recebe): o banco confere do mesmo jeito
+  const TK_GROUP = /^https:\/\/(chat\.whatsapp\.com|wa\.me|whatsapp\.com|www\.whatsapp\.com|api\.whatsapp\.com)\/[A-Za-z0-9_.\/?=&%+~:@-]+$/;
+  const TK_GROUP_MSG = 'O link do grupo precisa ser do WhatsApp, como https://chat.whatsapp.com/… Copie o link de convite direto do grupo.';
   const tkHash = (k) => { try { if (location.hash.slice(1) !== k) history.replaceState(null, '', `#${k}`); } catch { /* ignora */ } };
   async function tkRpc(name, args) {
     const { data, error } = await sb.rpc(name, args);
@@ -2201,6 +2204,11 @@
           </section>
 
           <section class="a-card a-form">
+            <h2 class="a-tk-h2 a-full">Depois da compra</h2>
+            <label class="a-field"><span>Link do grupo do WhatsApp (opcional)</span><input type="text" name="group_url" maxlength="300" value="${esc(ev.group_url || '')}" placeholder="https://chat.whatsapp.com/…" autocomplete="off" inputmode="url"><small class="a-hint">Só quem já pagou recebe este link: ele aparece na tela de pagamento confirmado, em “Meus ingressos” e no e-mail do ingresso. Não aparece na página pública do evento. Vazio: o evento fica sem grupo.</small><small class="a-error a-tk-err" data-err="group_url" hidden></small></label>
+          </section>
+
+          <section class="a-card a-form">
             <h2 class="a-tk-h2 a-full">Vendas</h2>
             <label class="a-field a-field--half a-tk-half"><span>Vender a partir de (opcional)</span><input class="a-input a-tk-date" type="datetime-local" name="sales_start" value="${esc(tkToInput(ev.sales_start))}"><small class="a-hint">Vazio: já pode vender assim que publicar.</small></label>
             <label class="a-field a-field--half a-tk-half"><span>Vender até (opcional)</span><input class="a-input a-tk-date" type="datetime-local" name="sales_end" value="${esc(tkToInput(ev.sales_end))}"><small class="a-hint">Vazio: vende até o evento acabar.</small><small class="a-error a-tk-err" data-err="sales_end" hidden></small></label>
@@ -2308,12 +2316,13 @@
           id: id || null, title, slug: f.slug.value.trim(), summary: f.summary.value.trim(), description: f.description.value.trim(),
           cover_url: f.cover_url.value.trim(),
           starts_at: tkFromInput(f.starts_at.value), ends_at: tkFromInput(f.ends_at.value), when_text: f.when_text.value.trim(),
-          venue: f.venue.value.trim(), address: f.address.value.trim(), maps_url: f.maps_url.value.trim(),
+          venue: f.venue.value.trim(), address: f.address.value.trim(), maps_url: f.maps_url.value.trim(), group_url: f.group_url.value.trim(),
           sales_start: tkFromInput(f.sales_start.value), sales_end: tkFromInput(f.sales_end.value), active: f.active.checked, types: [],
         };
         if (payload.starts_at && payload.ends_at && payload.ends_at < payload.starts_at) { fieldError('ends_at', 'O fim do evento não pode ser antes do começo.'); return; }
         if (payload.sales_start && payload.sales_end && payload.sales_end < payload.sales_start) { fieldError('sales_end', 'O fim das vendas não pode ser antes do começo das vendas.'); return; }
         if (payload.maps_url && !/^https?:\/\//i.test(payload.maps_url)) { fieldError('maps_url', 'O link do mapa precisa começar com https://'); return; }
+        if (payload.group_url && !TK_GROUP.test(payload.group_url)) { fieldError('group_url', TK_GROUP_MSG); return; }
         const blocks = [...box.querySelectorAll('[data-type]')];
         for (let i = 0; i < blocks.length; i++) {
           const b = blocks[i];
@@ -2342,6 +2351,7 @@
             else if (r?.error === 'slug_usado') fieldError('slug', 'Já existe outro evento com esse endereço. Escolha outro.');
             else if (r?.error === 'datas') fieldError('ends_at', 'Confira as datas: o fim do evento não pode ser antes do começo.');
             else if (r?.error === 'datas_venda') fieldError('sales_end', 'Confira as datas de venda: o fim não pode ser antes do começo.');
+            else if (r?.error === 'grupo') fieldError('group_url', TK_GROUP_MSG);
             else if (r?.error === 'nao_encontrado') toast('Este evento não existe mais. Volte para a lista.', true);
             else toast('Não foi possível salvar o evento.', true);
             return;
@@ -2371,7 +2381,7 @@
     }
 
     if (!id) {
-      render({ event: { title: '', slug: '', summary: '', description: '', cover_url: '', starts_at: null, ends_at: null, when_text: '', venue: '', address: '', maps_url: '', sales_start: null, sales_end: null, active: false }, types: [] });
+      render({ event: { title: '', slug: '', summary: '', description: '', cover_url: '', starts_at: null, ends_at: null, when_text: '', venue: '', address: '', maps_url: '', group_url: '', sales_start: null, sales_end: null, active: false }, types: [] });
       main.querySelector('[name="title"]').focus();
       return;
     }

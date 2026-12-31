@@ -57,6 +57,7 @@ create table if not exists public.ticket_events (
   venue       text not null default '' check (char_length(venue) <= 120),         -- nome do local
   address     text not null default '' check (char_length(address) <= 200),
   maps_url    text not null default '' check (char_length(maps_url) <= 600),
+  group_url   text not null default '' check (char_length(group_url) <= 300),      -- link do grupo do WhatsApp do evento: só quem pagou recebe
   sales_start timestamptz,                                                        -- vendas a partir de (vazio = já)
   sales_end   timestamptz,                                                        -- vendas até (vazio = fim do evento)
   active      boolean not null default false,                                     -- publicado
@@ -232,6 +233,9 @@ begin
   end if;
 end;
 $$;
+
+-- instalação feita antes do grupo do WhatsApp do evento: ganha a coluna do link
+alter table public.ticket_events add column if not exists group_url text not null default '' check (char_length(group_url) <= 300);
 
 -- instalação feita antes do cartão de crédito: ganha as colunas do cartão
 alter table public.ticket_settings add column if not exists card_enabled boolean not null default false;
@@ -1461,10 +1465,12 @@ as $$
                                                 'fee_cents', public.ticket_card_fee(o.total_cents),
                                                 'cents', o.total_cents + public.ticket_card_fee(o.total_cents)) end
              from public.ticket_settings s where s.id = 1),
+    -- group_url: o link do grupo do WhatsApp do evento. Só vai para quem já pagou.
     'event', (select json_build_object(
                 'slug', e.slug, 'title', e.title, 'cover_url', e.cover_url,
                 'starts_at', e.starts_at, 'ends_at', e.ends_at, 'when_text', e.when_text,
-                'venue', e.venue, 'address', e.address, 'maps_url', e.maps_url)
+                'venue', e.venue, 'address', e.address, 'maps_url', e.maps_url,
+                'group_url', case when o.status = 'pago' then e.group_url else '' end)
               from public.ticket_events e where e.id = o.event_id),
     'items', (select coalesce(json_agg(json_build_object(
                 'name', i.type_name, 'quantity', i.quantity, 'unit_cents', i.unit_cents) order by i.position), '[]'::json)
@@ -1547,6 +1553,11 @@ begin
     || ' Na entrada, é só mostrar o QR code, na tela do celular ou impresso.'
     || case when v_links is not null
          then '<div style="margin:20px 0 4px;font-size:15px;line-height:26px;">' || v_links || '</div>' else '' end
+    || case when e.group_url <> ''
+         then '<div style="margin:22px 0 0;padding:16px 18px;background:#f4f4f5;border-radius:12px;font-size:15px;line-height:24px;">'
+           || '<strong>Grupo do evento no WhatsApp</strong><br>Entre no grupo para receber os avisos do evento: '
+           || '<a href="' || public.html_esc(e.group_url) || '" style="color:#111111;font-weight:700;">entrar no grupo</a>.</div>'
+         else '' end
     || public.email_button('https://chamachurch.com.br/eventos/#ingressos', 'Ver meus ingressos');
   v_text := 'Olá, ' || v_first || E'!\n\n'
     || case when o.total_cents > 0 then 'Recebemos o seu pagamento. ' else '' end
@@ -1564,6 +1575,7 @@ begin
                        else 'Os ingressos estão em anexo, em PDF: um por página, cada um com o seu QR code. ' end
     || 'Na entrada, é só mostrar o QR code, na tela do celular ou impresso.'
     || case when v_linkst is not null then E'\n\n' || v_linkst else '' end
+    || case when e.group_url <> '' then E'\n\nGrupo do evento no WhatsApp (entre para receber os avisos): ' || e.group_url else '' end
     || E'\n\nMeus ingressos: https://chamachurch.com.br/eventos/#ingressos\n\nChama Church · Manaus/AM';
 
   v_ok := public.ticket_send_email(o.buyer_email,
@@ -2843,7 +2855,7 @@ begin
     'event', json_build_object(
       'id', e.id, 'slug', e.slug, 'title', e.title, 'summary', e.summary, 'description', e.description,
       'cover_url', e.cover_url, 'starts_at', e.starts_at, 'ends_at', e.ends_at, 'when_text', e.when_text,
-      'venue', e.venue, 'address', e.address, 'maps_url', e.maps_url,
+      'venue', e.venue, 'address', e.address, 'maps_url', e.maps_url, 'group_url', e.group_url,
       'sales_start', e.sales_start, 'sales_end', e.sales_end, 'active', e.active),
     'types', (
       select coalesce(json_agg(json_build_object(
@@ -2881,6 +2893,8 @@ declare
   v_end    timestamptz;
   v_sstart timestamptz;
   v_send   timestamptz;
+  v_hasg   boolean := (p::jsonb ? 'group_url');   -- painel antigo, que não manda o link do grupo, não apaga o que está salvo
+  v_group  text := btrim(coalesce(p ->> 'group_url', ''));
   x        json;
   v_tid    uuid;
   v_pos    int := 0;
@@ -2925,16 +2939,21 @@ begin
   if v_sstart is not null and v_send is not null and v_send < v_sstart then
     return json_build_object('ok', false, 'error', 'datas_venda');
   end if;
+  -- link do grupo do WhatsApp do evento (opcional): tem de ser um link do WhatsApp
+  if v_group <> '' and (length(v_group) > 300
+       or v_group !~ '^https://(chat\.whatsapp\.com|wa\.me|whatsapp\.com|www\.whatsapp\.com|api\.whatsapp\.com)/[A-Za-z0-9_./?=&%+~:@-]+$') then
+    return json_build_object('ok', false, 'error', 'grupo');
+  end if;
 
   begin
     if v_id is null then
       insert into public.ticket_events (position, slug, title, summary, description, cover_url, starts_at, ends_at, when_text,
-                                        venue, address, maps_url, sales_start, sales_end, active)
+                                        venue, address, maps_url, group_url, sales_start, sales_end, active)
       values ((select coalesce(max(e.position), -1) + 1 from public.ticket_events e), v_slug, v_title,
               left(btrim(coalesce(p ->> 'summary', '')), 200), left(btrim(coalesce(p ->> 'description', '')), 8000),
               left(btrim(coalesce(p ->> 'cover_url', '')), 600), v_start, v_end, left(btrim(coalesce(p ->> 'when_text', '')), 120),
               left(btrim(coalesce(p ->> 'venue', '')), 120), left(btrim(coalesce(p ->> 'address', '')), 200),
-              left(btrim(coalesce(p ->> 'maps_url', '')), 600), v_sstart, v_send, coalesce(p ->> 'active', '') = 'true')
+              left(btrim(coalesce(p ->> 'maps_url', '')), 600), v_group, v_sstart, v_send, coalesce(p ->> 'active', '') = 'true')
       returning id into v_id;
     else
       update public.ticket_events
@@ -2945,6 +2964,7 @@ begin
             starts_at = v_start, ends_at = v_end, when_text = left(btrim(coalesce(p ->> 'when_text', '')), 120),
             venue = left(btrim(coalesce(p ->> 'venue', '')), 120), address = left(btrim(coalesce(p ->> 'address', '')), 200),
             maps_url = left(btrim(coalesce(p ->> 'maps_url', '')), 600),
+            group_url = case when v_hasg then v_group else group_url end,
             sales_start = v_sstart, sales_end = v_send, active = coalesce(p ->> 'active', '') = 'true'
         where id = v_id;
       if not found then

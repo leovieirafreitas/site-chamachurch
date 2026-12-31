@@ -540,6 +540,11 @@ qualquer pessoa, de qualquer igreja. A página ainda não está no menu do site 
   PDF anexado e o link de cada ingresso. O PDF também dá para baixar no site ("Baixar ingressos (PDF)").
   Não tem carteira do iPhone nem do Android: é o PDF e a página.
 - **Meus ingressos** (`/eventos/#ingressos`) e **Minha conta** (`/eventos/#conta`: dados, senha e sair).
+- **Grupo do WhatsApp do evento (só para quem pagou):** se o evento tiver o link do grupo preenchido no admin,
+  ele aparece **depois do pagamento confirmado**: na tela "Pagamento confirmado!" (botão "Entrar no grupo"),
+  em **Meus ingressos** (botão "Grupo do WhatsApp") e no e-mail do ingresso. Antes de pagar ninguém recebe o
+  link: ele não vai na página pública do evento, nem na página do ingresso, nem em pedido que ainda está
+  esperando o pagamento. Pedido cancelado deixa de mostrar.
 
 **Como o pagamento é confirmado (para ninguém entrar sem pagar):** o pedido só vira "pago" depois que o banco
 do site **pergunta ao Mercado Pago** (pelo serviço de pagamento, ver abaixo) e ele responde que o pedido foi
@@ -558,6 +563,8 @@ devolve os ingressos para a venda.
   (desligado = rascunho: só o admin vê, pelo "Ver prévia"). Embaixo, os **ingressos**: nome, preço (0 =
   gratuito), quantidade (vazio = sem limite), máximo por pedido, descrição e "À venda". Ingresso que já teve
   pedido não é apagado: desligue "À venda". Evento que já teve pedido também não é excluído.
+  Em **Depois da compra** fica o **link do grupo do WhatsApp** (opcional; só aceita link do WhatsApp). Trocar
+  o link vale na hora para quem já pagou (na tela e em Meus ingressos); o e-mail que já foi enviado não muda.
 - **Pedidos:** quem comprou, o quê, a situação (Pago, Aguardando o pagamento, Expirado, Cancelado), a forma
   (Pix, ou cartão com as parcelas e a bandeira), busca, filtro e **Baixar planilha (CSV)**. Pedido com cartão
   recusado ou em análise mostra isso na lista. Pedido pago no cartão com a taxa por conta de quem compra
@@ -658,8 +665,9 @@ Mercado Pago, basta mudar as variáveis e implantar o serviço de novo.
 O pagamento começou pelo PagBank e passou para o Mercado Pago em 31/12/2026. Se existir algum pedido daquela
 época, ele continua na lista, marcado como "Pix (PagBank)". O cartão de crédito entrou no mesmo dia. Para o
 banco que já tinha os eventos, as duas mudanças foram aplicadas pelos arquivos curtos
-`supabase/eventos-mercadopago.sql` e `supabase/eventos-cartao.sql` (cada um serviu uma vez; o
-`supabase/eventos.sql` é sempre o completo e pode rodar de novo).
+`supabase/eventos-mercadopago.sql` e `supabase/eventos-cartao.sql`; o link do grupo do WhatsApp, pelo
+`supabase/eventos-grupo.sql` (cada um serviu uma vez; o `supabase/eventos.sql` é sempre o completo e pode
+rodar de novo).
 
 **Cartão: o que fica fora do site.** Devolução de dinheiro e contestação de compra (chargeback) são tratadas
 no painel do Mercado Pago. Parcelas **sem juros** (a igreja paga os juros, o "parcelado vendedor") também se

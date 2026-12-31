@@ -818,7 +818,7 @@
     const planTok = () => { const l = plans(); return l === undefined ? 'lendo' : l === null ? '' : l.map((p) => `${p.n}.${p.total}`).join(','); };
     const sig = () => (o ? [o.status, o.pix || '', pixError, o.tickets.length, o.expires_at, way, cardTry, cardLoad, cardMsg,
       o.card ? `${o.card.key}:${o.card.max}:${o.card.cents}` : '', o.card_state, o.card_state === 'incerto' && o.card_wait > 0,
-      way === 'cartao' ? `${cardN}:${planTok()}` : ''].join('|') : '');
+      way === 'cartao' ? `${cardN}:${planTok()}` : '', (o.event && o.event.group_url) || ''].join('|') : '');
     const dropBrick = () => { const b = brick; brick = null; if (b) { try { b.unmount(); } catch { /* já saiu da tela */ } } };
     const draw = () => {
       if (my !== seq || paying) return;
@@ -1055,6 +1055,8 @@
       <div class="ev-sum__total"><span>${fee > 0 ? 'Total no cartão' : 'Total'}</span><span>${price(o.total_cents + fee)}</span></div>
     </div><p class="ev-muted" style="margin-top:14px;font-size:14px">Pedido ${esc(o.code)}${when(o.event) ? `<br>${esc(when(o.event))}` : ''}</p></div>`;
   }
+  // link do grupo do WhatsApp do evento: o banco só manda para pedido pago
+  const groupUrl = (o) => { const u = String((o.event && o.event.group_url) || '').trim(); return /^https:\/\/[a-z.]*(whatsapp\.com|wa\.me)\//i.test(u) ? u : ''; };
   const ticketRows = (o) => `<div class="ev-tks">${o.tickets.map((t) => `<a class="ev-tk" href="ingresso/?c=${encodeURIComponent(t.code)}">
       <span class="ev-tk__ico">${icon('e-ticket')}</span>
       <span class="ev-tk__info"><strong>${esc(t.name)}</strong><code>${esc(codeFmt(t.code))}</code></span>
@@ -1078,6 +1080,9 @@
           <h2>${o.total_cents > 0 ? 'Pagamento confirmado!' : 'Ingresso garantido!'}</h2>
           <p class="ev-muted">${n === 1 ? 'O seu ingresso' : `Os seus ${n} ingressos`} para <strong style="color:#fff">${esc(ev.title)}</strong> ${n === 1 ? 'está pronto' : 'estão prontos'}.${email ? ` Enviamos também para ${esc(email)}, em PDF.` : ''}</p>
         </div></div>
+        ${groupUrl(o) ? `<div class="ev-group"><span class="ev-group__ico">${icon('e-chat')}</span>
+          <div class="ev-group__txt"><strong>Grupo do evento no WhatsApp</strong><span>Entre no grupo para receber os avisos do evento.</span></div>
+          <a class="btn btn--white" href="${esc(groupUrl(o))}" target="_blank" rel="noopener" data-group>Entrar no grupo</a></div>` : ''}
         <div class="ev-order" style="margin-top:16px">${ticketRows(o)}
           <div class="ev-order__foot"><button class="btn btn--white" type="button" data-pdf="${esc(o.code)}">${icon('e-down')}Baixar ${n === 1 ? 'ingresso' : 'ingressos'} (PDF)</button><a class="btn btn--gray" href="#ingressos">Meus ingressos</a></div>
         </div>
@@ -1220,7 +1225,7 @@
         ${waiting.map((o) => `<div class="ev-order">${head(o, '<span class="ev-badge ev-badge--wait">Aguardando pagamento</span>')}
           <div class="ev-order__foot"><a class="btn btn--white" href="#pedido=${esc(o.code)}">Pagar agora</a></div></div>`).join('')}
         ${paid.map((o) => `<div class="ev-order">${head(o, '')}${ticketRows(o)}
-          <div class="ev-order__foot"><button class="btn btn--white" type="button" data-pdf="${esc(o.code)}">${icon('e-down')}Baixar ${o.tickets.length === 1 ? 'ingresso' : 'ingressos'} (PDF)</button><a class="btn btn--gray" href="./?e=${encodeURIComponent(o.event.slug)}">Ver o evento</a></div></div>`).join('')}
+          <div class="ev-order__foot"><button class="btn btn--white" type="button" data-pdf="${esc(o.code)}">${icon('e-down')}Baixar ${o.tickets.length === 1 ? 'ingresso' : 'ingressos'} (PDF)</button>${groupUrl(o) ? `<a class="btn btn--gray" href="${esc(groupUrl(o))}" target="_blank" rel="noopener" data-group>${icon('e-chat')}Grupo do WhatsApp</a>` : ''}<a class="btn btn--gray" href="./?e=${encodeURIComponent(o.event.slug)}">Ver o evento</a></div></div>`).join('')}
         ${old.map((o) => `<div class="ev-order">${head(o, `<span class="ev-badge ev-badge--off">${o.status === 'cancelado' ? 'Cancelado' : 'Prazo encerrado'}</span>`)}</div>`).join('')}
       </div>`, { narrow: true });
   }

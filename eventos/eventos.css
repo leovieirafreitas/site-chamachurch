@@ -196,6 +196,15 @@
 .ev-sum__row { display: flex; justify-content: space-between; gap: 12px; color: var(--soft); }
 .ev-sum__total { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--line); font-weight: 700; font-size: 18px; }
 .ev-done { text-align: center; padding: 8px 0 4px; }
+/* convite para o grupo do WhatsApp do evento: só aparece para quem pagou */
+.ev-group { display: flex; align-items: center; gap: 14px; margin-top: 16px; padding: 16px 18px; border-radius: 16px; background: var(--surface); border: 1px solid #2e2e2e; }
+.ev-group__ico { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #1f1f1f; flex: none; color: #fff; }
+.ev-body .ev-group__ico svg.i { width: 22px; height: 22px; }
+.ev-group__txt { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.ev-group__txt strong { font-size: 16px; font-weight: 600; color: #fff; }
+.ev-group__txt span { font-size: 14px; line-height: 1.4; color: var(--muted); }
+.ev-group .btn { height: 44px; padding: 0 18px; font-size: 15px; flex: none; }
+@media (max-width: 560px) { .ev-group { flex-wrap: wrap; } .ev-group .btn { width: 100%; } }
 .ev-done__ico { width: 60px; height: 60px; margin: 0 auto 14px; border-radius: 50%; background: #13291b; color: #bff0cc; display: grid; place-items: center; }
 .ev-done__ico svg { width: 30px; height: 30px; }
 .ev-done h2 { font-size: 24px; margin-bottom: 6px; }
